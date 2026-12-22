@@ -32,9 +32,16 @@
 	} from "./api";
 	import { toast } from "./toast_state.svelte";
 
-	let { dirty = $bindable(false) }: { dirty?: boolean } = $props();
+	let {
+		dirty = $bindable(false),
+		tab,
+		onTabChange,
+	}: {
+		dirty?: boolean;
+		tab: string;
+		onTabChange: (tab: string) => void;
+	} = $props();
 	let saved = $state("");
-	let tab = $state("general");
 	$effect(() => {
 		dirty = !!config && JSON.stringify(config) !== saved;
 	});
@@ -238,7 +245,12 @@
 				{#if edit}
 					<Button variant="outline" onclick={addInterface}><Plus />Add interface</Button>
 				{:else}
-					<Button variant="ghost" size="sm" class="text-primary" onclick={() => (tab = "interfaces")}>
+					<Button
+						variant="ghost"
+						size="sm"
+						class="text-primary"
+						onclick={() => onTabChange("interfaces")}
+					>
 						Manage<ArrowRight />
 					</Button>
 				{/if}
@@ -261,7 +273,7 @@
 						aria-expanded={edit && !!expandedInterfaces[i]}
 						onclick={() => {
 							expandedInterfaces[i] = !edit || !expandedInterfaces[i];
-							tab = "interfaces";
+							onTabChange("interfaces");
 						}}
 					>
 						<Cable class="hidden sm:block size-4 text-muted-foreground shrink-0" />
@@ -314,7 +326,7 @@
 			{/each}
 		</Card>
 	{/snippet}
-	<Tabs.Root bind:value={tab} class="gap-6">
+	<Tabs.Root value={tab} onValueChange={onTabChange} class="gap-6">
 		<Tabs.List class="group-data-horizontal/tabs:h-9 max-w-full">
 			<Tabs.Trigger value="general" class="sm:px-4">General</Tabs.Trigger>
 			<Tabs.Trigger value="interfaces" class="sm:px-4">Interfaces</Tabs.Trigger>

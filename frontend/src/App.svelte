@@ -33,29 +33,42 @@
 		{
 			name: "Resolver",
 			links: [
-				{ label: "Dashboard", icon: LayoutDashboard, page: Dashboard },
-				{ label: "Settings", icon: Settings2, page: ConfigTab },
+				{ path: "dashboard", label: "Dashboard", icon: LayoutDashboard, page: Dashboard },
+				{ path: "settings", label: "Settings", icon: Settings2, page: ConfigTab },
 			],
 		},
 		{
 			name: "Routing rules",
 			links: [
-				{ label: "Domain rules", icon: Globe, page: DomainsTab },
-				{ label: "IP rules", icon: Network, page: IpRulesTab },
-				{ label: "Rule tester", icon: ScanSearch, page: RuleTester },
+				{ path: "domain-rules", label: "Domain rules", icon: Globe, page: DomainsTab },
+				{ path: "ip-rules", label: "IP rules", icon: Network, page: IpRulesTab },
+				{ path: "rule-tester", label: "Rule tester", icon: ScanSearch, page: RuleTester },
 			],
 		},
 		{
 			name: "Data sources",
 			links: [
-				{ label: "Domain lists", icon: ListTree, page: DomainListsTab },
-				{ label: "IP lists", icon: ListFilter, page: IpListsTab },
-				{ label: "Geo sources", icon: Database, page: GeoSourcesTab },
+				{ path: "domain-lists", label: "Domain lists", icon: ListTree, page: DomainListsTab },
+				{ path: "ip-lists", label: "IP lists", icon: ListFilter, page: IpListsTab },
+				{ path: "geo-sources", label: "Geo sources", icon: Database, page: GeoSourcesTab },
 			],
 		},
-	];
+	] as const;
 	type Link = (typeof groups)[number]["links"][number];
-	let active = $state.raw<Link>(groups[0].links[0]);
+	const links = groups.flatMap<Link>((group) => group.links);
+	const settingsTabs = ["general", "interfaces", "failover"];
+
+	function readRoute(hash = location.hash) {
+		const [path, tab] = hash.slice(1).split("/");
+		const link = links.find((item) => item.path === path) ?? links[0];
+		return { link, tab: settingsTabs.includes(tab) ? tab : "general" };
+	}
+
+	let route = $state.raw(readRoute());
+	let active = $derived(route.link);
+	// Track the distance to the previous entry so cancelling Back also preserves Forward.
+	let position: number = history.state?.monadnsPosition ?? 0;
+	history.replaceState({ ...history.state, monadnsPosition: position }, "");
 	let drawer = $state(false);
 	let collapsed = $state(false);
 	let dark = $state(localStorage.getItem("monadns-theme") !== "light");
@@ -66,17 +79,53 @@
 		localStorage.setItem("monadns-theme", dark ? "dark" : "light");
 	});
 
-	function navigate(link: Link) {
-		if (link !== active && dirty && !confirm("Discard unsaved settings?")) return;
-		if (link !== active) dirty = false;
-		active = link;
+	function canLeave(next: ReturnType<typeof readRoute>) {
+		return next.link === active || !dirty || confirm("Discard unsaved settings?");
+	}
+
+	function showRoute(next: ReturnType<typeof readRoute>) {
+		if (next.link !== active) dirty = false;
+		route = next;
 		drawer = false;
 		window.scrollTo(0, 0);
+	}
+
+	function navigate(path: string) {
+		const hash = "#" + path;
+		const next = readRoute(hash);
+		if (next.link === active && next.tab === route.tab) {
+			drawer = false;
+			return;
+		}
+		if (!canLeave(next)) return;
+		history.pushState({ monadnsPosition: ++position }, "", hash);
+		showRoute(next);
+	}
+
+	function followLink(event: MouseEvent, path: string) {
+		if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+		event.preventDefault();
+		navigate(path);
+	}
+
+	function restoreRoute() {
+		const next = readRoute();
+		const destination = history.state?.monadnsPosition ?? position + 1;
+		if (history.state?.monadnsPosition == null) {
+			history.replaceState({ ...history.state, monadnsPosition: destination }, "");
+		}
+		if (!canLeave(next)) {
+			history.go(position - destination);
+			return;
+		}
+		position = destination;
+		showRoute(next);
 	}
 </script>
 
 <svelte:head><title>{active.label} · MonaDNS</title></svelte:head>
 <svelte:window
+	onpopstate={restoreRoute}
 	onbeforeunload={(e) => {
 		if (dirty) e.preventDefault();
 	}}
@@ -99,7 +148,8 @@
 							variant="ghost"
 							aria-current={active === link ? "page" : undefined}
 							class="w-full justify-start gap-3 px-3 h-10 text-muted-foreground aria-[current=page]:bg-accent aria-[current=page]:text-primary"
-							onclick={() => navigate(link)}
+							href={"#" + link.path}
+							onclick={(event) => followLink(event, link.path)}
 						>
 							<link.icon class="size-[17px]" />{link.label}
 						</Button>
@@ -177,8 +227,12 @@
 			</Button>{/if}
 	</header>
 	<main class="mx-auto max-w-[1080px] px-4 sm:px-8 lg:px-12 py-8 lg:py-10">
-		{#if active.page === ConfigTab}
-			<ConfigTab bind:dirty />
+		{#if active.path === "settings"}
+			<ConfigTab
+				bind:dirty
+				tab={route.tab}
+				onTabChange={(tab) => navigate(tab === "general" ? "settings" : "settings/" + tab)}
+			/>
 		{:else}
 			<active.page />
 		{/if}
