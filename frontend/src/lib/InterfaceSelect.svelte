@@ -1,8 +1,8 @@
 <script lang="ts">
-import { onMount } from "svelte";
-import { api, type Config } from "./api";
+import type { Config } from "./api";
 
 interface Props {
+	config: Config | null;
 	value: string | null;
 	onchange: (value: string | null) => void | Promise<void>;
 	id?: string;
@@ -12,6 +12,7 @@ interface Props {
 }
 
 let {
+	config,
 	value,
 	onchange,
 	id = "interface_select",
@@ -19,16 +20,6 @@ let {
 	compact = false,
 	disabled = false,
 }: Props = $props();
-let config = $state<Config | null>(null);
-
-onMount(async () => {
-	try {
-		config = await api.getConfig();
-	} catch (e) {
-		console.error("Failed to load config for InterfaceSelect", e);
-	}
-});
-
 function handleChange(e: Event) {
 	const val = (e.target as HTMLSelectElement).value;
 	void onchange(val === "default" ? null : val);

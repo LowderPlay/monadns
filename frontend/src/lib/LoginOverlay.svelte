@@ -1,15 +1,23 @@
 <script lang="ts">
 import { auth } from "./auth_state.svelte";
-import { toast } from "./toast_state.svelte";
+
 
 let password = $state("");
 
-function handleSubmit() {
-	if (password) {
+let pending = $state(false);
+let error = $state("");
+async function handleSubmit() {
+	if (!password || pending) return;
+	pending = true;
+	try {
+		const response = await fetch("/api/config", { headers: { "X-Api-Key": password } });
+		if (!response.ok) throw new Error(response.status === 401 ? "Invalid API key" : "Login failed");
 		auth.setKey(password);
-		password = "";
-		toast.success("API key updated. Reloading data...");
-		window.location.reload(); // Simplest way to retry all pending data loads
+		window.location.reload();
+	} catch (e) {
+		error = e instanceof Error ? e.message : "Login failed";
+	} finally {
+		pending = false;
 	}
 }
 </script>
@@ -21,7 +29,8 @@ function handleSubmit() {
       <h2 class="text-2xl font-black tracking-tighter">Authentication required</h2>
     </div>
 
-    <form onsubmit={(e) => { e.preventDefault(); handleSubmit(); }} class="space-y-4">
+    {#if error}<p role="alert">{error}</p>{/if}
+      <form onsubmit={(e) => { e.preventDefault(); handleSubmit(); }} class="space-y-4">
       <div class="flex flex-col gap-1">
         <label for="pwd" class="text-xs font-bold text-zinc-400 uppercase">Enter password</label>
         <input 
@@ -30,11 +39,11 @@ function handleSubmit() {
           bind:value={password}
           placeholder="Enter password"
           class="bg-zinc-900 border border-zinc-700 p-3 focus:outline-none focus:border-white transition-colors text-white"
-          autofocus
+          required
         />
       </div>
       <button 
-        type="submit" 
+        type="submit" disabled={pending}
         class="w-full bg-white text-black py-3 font-bold hover:bg-zinc-200 transition-colors uppercase tracking-widest"
       >
         Login

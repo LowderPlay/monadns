@@ -13,9 +13,9 @@ const initialNewEntity: DomainRule = {
   title="Domain rule"
   addLabel="Add domain"
   emptyMessage="No custom domain rules configured."
-  fetchData={api.getDomains}
-  addEntity={api.addDomain}
-  removeEntity={api.removeDomain}
+  fetchData={api.domains.all}
+  addEntity={api.domains.save}
+  removeEntity={api.domains.remove}
   {initialNewEntity}
   idField="domain"
   idLabel="Domain"

@@ -14,9 +14,10 @@ import { toast } from "./toast_state.svelte";
 
 let config = $state<Config | null>(null);
 let saving = $state(false);
+let loadError = $state("");
 let interfaceHealth = $state<InterfaceHealthStatus[]>([]);
 let healthError = $state<string | null>(null);
-let expandedInterfaces = $state<Record<string, boolean>>({});
+let expandedInterfaces = $state<boolean[]>([]);
 
 async function loadInterfaceHealth() {
 	try {
@@ -33,7 +34,7 @@ onMount(() => {
 			config = await api.getConfig();
 			await loadInterfaceHealth();
 		} catch (e: any) {
-			toast.error("Failed to load config: " + e.message);
+			loadError = "Failed to load config: " + e.message;
 		}
 	})();
 
@@ -120,16 +121,20 @@ function addInterface() {
 			Math.max(0, ...config.interfaces.map((i) => i.fwmark)) + 1;
 		const nextTable =
 			Math.max(0, ...config.interfaces.map((i) => i.table_id)) + 1;
+		let suffix = 0;
+		while (config.interfaces.some(i => i.name === "new"+suffix)) suffix++;
+		const name = "new"+suffix;
 		config.interfaces = [
 			...config.interfaces,
 			{
-				name: "new0",
+				name,
 				fwmark: nextFwmark,
 				table_id: nextTable,
 				tcp_mss_clamp: 1280,
 				ipv4_snat: null,
 				ipv6_snat: null,
 				health_check_enabled: true,
+				health_check_any_host: false,
 				health_check_hosts: ["1.1.1.1", "2606:4700:4700::1111"],
 				health_check_latency_threshold_ms: 500,
 				health_check_packet_loss_threshold_percent: 50,
@@ -137,7 +142,7 @@ function addInterface() {
 				failover_interfaces: [],
 			},
 		];
-		config.failover_interfaces = [...config.failover_interfaces, "new0"];
+		config.failover_interfaces = [...config.failover_interfaces, name];
 	}
 }
 
@@ -145,8 +150,7 @@ function removeInterface(index: number) {
 	if (config && config.interfaces.length > 1) {
 		const ifaceName = config.interfaces[index].name;
 		config.interfaces = config.interfaces.filter((_, i) => i !== index);
-		const { [ifaceName]: _, ...nextExpandedInterfaces } = expandedInterfaces;
-		expandedInterfaces = nextExpandedInterfaces;
+		expandedInterfaces.splice(index, 1);
 		if (config.default_interface === ifaceName) {
 			config.default_interface = config.interfaces[0].name;
 		}
@@ -163,15 +167,18 @@ function removeInterface(index: number) {
 	}
 }
 
-function isInterfaceExpanded(interfaceName: string) {
-	return Boolean(expandedInterfaces[interfaceName]);
-}
-
-function toggleInterfaceExpanded(interfaceName: string) {
-	expandedInterfaces = {
-		...expandedInterfaces,
-		[interfaceName]: !expandedInterfaces[interfaceName],
-	};
+function renameInterface(index: number, name: string) {
+	if (!config) return;
+	const previous = config.interfaces[index].name;
+	if (!name || config.interfaces.some((item, i) => i !== index && item.name === name)) {
+		toast.error("Choose a unique, nonempty interface name");
+		return;
+	}
+	const replace = (value: string) => value === previous ? name : value;
+	config.interfaces[index].name = name;
+	config.default_interface = replace(config.default_interface);
+	config.failover_interfaces = config.failover_interfaces.map(replace);
+	for (const iface of config.interfaces) iface.failover_interfaces = iface.failover_interfaces.map(replace);
 }
 
 function addGlobalFailoverInterface() {
@@ -266,15 +273,15 @@ function handleResolverChange(e: Event) {
       <!-- IPv4 Subnet -->
       <div class="flex flex-col gap-1">
         <label for="ipv4_subnet" class="text-sm font-bold text-zinc-300">Fake IPv4 Subnet</label>
-        <p class="text-xs text-zinc-500 mb-1">Subnet used for mapping intercepted domains to fake IPv4s.</p>
-        <input id="ipv4_subnet" bind:value={config.ipv4_subnet} class="bg-zinc-900 border border-zinc-700 p-2 focus:outline-none focus:border-zinc-500" />
+        <p class="text-xs text-zinc-500 mb-1">Edit this subnet in config.toml and restart the resolver to change it.</p>
+        <input id="ipv4_subnet" readonly value={config.ipv4_subnet} class="bg-zinc-900 border border-zinc-700 p-2 focus:outline-none focus:border-zinc-500" />
       </div>
 
       <!-- IPv6 Subnet -->
       <div class="flex flex-col gap-1">
         <label for="ipv6_subnet" class="text-sm font-bold text-zinc-300">Fake IPv6 Subnet</label>
-        <p class="text-xs text-zinc-500 mb-1">Subnet used for mapping intercepted domains to fake IPv6s.</p>
-        <input id="ipv6_subnet" bind:value={config.ipv6_subnet} class="bg-zinc-900 border border-zinc-700 p-2 focus:outline-none focus:border-zinc-500" />
+        <p class="text-xs text-zinc-500 mb-1">Edit this subnet in config.toml and restart the resolver to change it.</p>
+        <input id="ipv6_subnet" readonly value={config.ipv6_subnet} class="bg-zinc-900 border border-zinc-700 p-2 focus:outline-none focus:border-zinc-500" />
       </div>
 
       <!-- Upstream Resolver -->
@@ -444,13 +451,13 @@ function handleResolverChange(e: Event) {
       <div class="space-y-6 mt-4">
         {#each config.interfaces as iface, i}
           {@const healthStatuses = healthStatusesForInterface(iface.name)}
-          {@const expanded = isInterfaceExpanded(iface.name)}
+          {@const expanded = expandedInterfaces[i] ?? false}
           <div class="border border-zinc-800 bg-zinc-950/30 px-6 {expanded ? 'py-6 space-y-4' : 'py-4'}">
             <div class="flex items-center justify-between gap-4">
               <button
                 type="button"
                 aria-expanded={expanded}
-                onclick={() => toggleInterfaceExpanded(iface.name)}
+                onclick={() => expandedInterfaces[i] = !expanded}
                 class="-m-2 flex min-w-0 flex-1 flex-wrap items-center gap-2 p-2 text-left"
               >
                 <span class="text-zinc-500 text-xs font-mono transition-transform {expanded ? 'rotate-90' : ''}">›</span>
@@ -470,7 +477,7 @@ function handleResolverChange(e: Event) {
                   <span class="rounded-full border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
                     Waiting
                   </span>
-                {:else if healthStatuses.every((status) => status.healthy)}
+                {:else if iface.health_check_any_host ? healthStatuses.some(status => status.healthy) : healthStatuses.length === iface.health_check_hosts.length && healthStatuses.every(status => status.healthy)}
                   <span class="rounded-full border border-emerald-900/70 bg-emerald-950/30 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-emerald-400">
                     Healthy
                   </span>
@@ -505,7 +512,7 @@ function handleResolverChange(e: Event) {
               <div class="flex flex-col gap-1">
                 <label for="iface-name-{i}" class="text-xs font-bold text-zinc-400 uppercase">Name</label>
                 <p class="text-xs text-zinc-500 mb-1">The system interface which the outgoing traffic is routed to (e.g., wg0, eth0).</p>
-                <input id="iface-name-{i}" bind:value={iface.name} class="bg-zinc-900 border border-zinc-800 p-2 text-sm focus:outline-none focus:border-zinc-600" />
+                <input id="iface-name-{i}" value={iface.name} onchange={(e) => { renameInterface(i, e.currentTarget.value.trim()); e.currentTarget.value = iface.name; }} class="bg-zinc-900 border border-zinc-800 p-2 text-sm focus:outline-none focus:border-zinc-600" />
               </div>
 
               <!-- Fwmark -->
@@ -572,6 +579,7 @@ function handleResolverChange(e: Event) {
                   <div>
                     <label for="iface-health-enabled-{i}" class="text-xs font-bold text-zinc-400 uppercase">Health Check</label>
                     <p class="text-xs text-zinc-500">Periodically ping through this interface.</p>
+                    <label class="text-xs"><input type="checkbox" bind:checked={iface.health_check_any_host} /> Accept any healthy host</label>
                   </div>
                 </div>
 
@@ -681,7 +689,7 @@ function handleResolverChange(e: Event) {
                       </button>
                     </div>
                     {#if iface.failover_interfaces.length === 0}
-                      <p class="text-xs text-zinc-600">No custom fallback targets configured.</p>
+                      <p class="text-xs text-zinc-600">No fallback until you select a target.</p>
                     {/if}
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
                       {#each iface.failover_interfaces as _, targetIndex}
@@ -734,6 +742,8 @@ function handleResolverChange(e: Event) {
         {saving ? 'Saving...' : 'Save Configuration'}
       </button>
     </div>
+  {:else if loadError}
+    <p role="alert">{loadError}</p><button onclick={() => location.reload()}>Retry</button>
   {:else}
     <div class="animate-pulse space-y-8">
       <div class="grid grid-cols-2 gap-8">
@@ -749,35 +759,35 @@ function handleResolverChange(e: Event) {
 </div>
 
 <style>
-	.monadns-checkbox {
-		appearance: none;
-		-webkit-appearance: none;
-		background-color: rgb(9 9 11);
-		border: 1px solid rgb(63 63 70);
-		border-radius: 0.25rem;
-		cursor: pointer;
-		flex: 0 0 auto;
-		height: 1.5rem;
-		width: 1.5rem;
-		touch-action: manipulation;
-	}
+  .monadns-checkbox {
+    appearance: none;
+    -webkit-appearance: none;
+    background-color: rgb(9 9 11);
+    border: 1px solid rgb(63 63 70);
+    border-radius: 0.25rem;
+    cursor: pointer;
+    flex: 0 0 auto;
+    height: 1.5rem;
+    width: 1.5rem;
+    touch-action: manipulation;
+  }
 
-	.monadns-checkbox:checked {
-		background-color: white;
-		background-image: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M3.5 8.5L6.5 11.5L12.5 4.5' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'/%3e%3c/svg%3e");
-		background-position: center;
-		background-repeat: no-repeat;
-		background-size: 1rem 1rem;
-		border-color: white;
-	}
+  .monadns-checkbox:checked {
+    background-color: white;
+    background-image: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M3.5 8.5L6.5 11.5L12.5 4.5' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'/%3e%3c/svg%3e");
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 1rem 1rem;
+    border-color: white;
+  }
 
-	.monadns-checkbox:focus-visible {
-		outline: 2px solid rgb(212 212 216);
-		outline-offset: 2px;
-	}
+  .monadns-checkbox:focus-visible {
+    outline: 2px solid rgb(212 212 216);
+    outline-offset: 2px;
+  }
 
-	.monadns-checkbox:disabled {
-		cursor: not-allowed;
-		opacity: 0.4;
-	}
+  .monadns-checkbox:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
 </style>

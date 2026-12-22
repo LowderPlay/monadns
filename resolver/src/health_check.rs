@@ -53,10 +53,10 @@ pub fn spawn(
         ];
 
         if !interface.health_check_enabled {
-            metrics::gauge!("interface_healthy", &labels).set(0.0);
+            metrics::gauge!("interface_healthy", &labels).set(1.0);
             metrics::gauge!("interface_latency_milliseconds", &labels).set(0.0);
             metrics::gauge!("interface_packet_loss_percent", &labels).set(0.0);
-            update_registry(&registry, &interface, &host, false, false, None, 0.0, None);
+            update_registry(&registry, &interface, &host, true, None, 0.0, None);
             debug!("health check disabled for interface {}", interface.name);
             return;
         }
@@ -88,7 +88,6 @@ pub fn spawn(
                         &registry,
                         &interface,
                         &host,
-                        true,
                         healthy,
                         measurements.latency_ms,
                         measurements.packet_loss_percent,
@@ -127,7 +126,6 @@ pub fn spawn(
                         &registry,
                         &interface,
                         &host,
-                        true,
                         false,
                         None,
                         100.0,
@@ -147,7 +145,6 @@ fn update_registry(
     registry: &InterfaceHealthRegistry,
     interface: &InterfaceConfig,
     host: &str,
-    enabled: bool,
     healthy: bool,
     latency_ms: Option<f64>,
     packet_loss_percent: f64,
@@ -179,7 +176,7 @@ fn update_registry(
         InterfaceHealthStatus {
             interface: interface.name.clone(),
             host: host.to_string(),
-            enabled,
+            enabled: interface.health_check_enabled,
             healthy,
             latency_ms,
             packet_loss_percent,
@@ -199,6 +196,7 @@ async fn check(
     let timeout_seconds = settings.timeout_seconds.max(1);
     let mut command = Command::new("ping");
     command
+        .kill_on_drop(true)
         .env("LC_ALL", "C")
         .args([
             "-n",
@@ -264,7 +262,7 @@ fn parse_ping_output(output: &str) -> Option<PingMeasurements> {
         if !(line.contains("min/avg/max") || line.contains("round-trip")) {
             return None;
         }
-        let values = line.split_once('=')?.1.trim().split_whitespace().next()?;
+        let values = line.split_once('=')?.1.split_whitespace().next()?;
         values.split('/').nth(1)?.parse::<f64>().ok()
     });
 

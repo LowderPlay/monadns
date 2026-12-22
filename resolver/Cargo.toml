@@ -11,7 +11,7 @@ arc-swap = "1.9.0"
 async-trait = "0.1.89"
 tokio = { workspace = true }
 dashmap = "7.0.0-rc2"
-lru = "0.16.3"
+
 ipnet = "2.12.0"
 log = "0.4.29"
 env_logger = "0.11.10"
@@ -20,7 +20,7 @@ toml = "1"
 sqlx = { version = "0.8", features = ["sqlite", "runtime-tokio", "macros", "chrono"] }
 chrono = { version = "0.4.39", features = ["serde"] }
 reqwest = { version = "0.13.2" }
-nftables = "0.6.3"
+nftables = { version = "0.6.3", features = ["tokio"] }
 rtnetlink = "0.21.0"
 futures = "0.3.32"
 serde = { version = "1.0.219", features = ["derive"] }
@@ -35,3 +35,6 @@ anyhow = "1.0.102"
 metrics = "0.24"
 metrics-exporter-prometheus = "0.18"
 geosite-rs = "0.1.6"
+
+tempfile = "3"
+metrics-util = { version = "0.20", default-features = false }

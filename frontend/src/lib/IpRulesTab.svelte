@@ -12,9 +12,9 @@ const initialNewEntity: IpRule = {
   title="IP Rule"
   addLabel="Add IP Rule"
   emptyMessage="No custom IP rules configured."
-  fetchData={api.getIps}
-  addEntity={api.addIp}
-  removeEntity={api.removeIp}
+  fetchData={api.ips.all}
+  addEntity={api.ips.save}
+  removeEntity={api.ips.remove}
   {initialNewEntity}
   idField="subnet"
   idLabel="Subnet (CIDR)"

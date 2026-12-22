@@ -15,11 +15,11 @@ const initialNewEntity: IpList = {
   title="IP list"
   addLabel="Add IP list"
   emptyMessage="No IP lists configured."
-  fetchData={api.getIpLists}
-  addEntity={api.addIpList}
-  removeEntity={api.removeIpList}
-  syncEntity={api.syncIpList}
-  reorderEntities={api.reorderIpLists}
+  fetchData={api.ipLists.all}
+  addEntity={api.ipLists.save}
+  removeEntity={api.ipLists.remove}
+  syncEntity={api.ipLists.sync}
+  reorderEntities={api.ipLists.reorder}
   {initialNewEntity}
   geoPrefix="geoip://"
 />

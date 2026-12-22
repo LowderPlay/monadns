@@ -3,7 +3,7 @@ FROM node:22-slim AS frontend-builder
 WORKDIR /app/frontend
 
 # Install pnpm
-RUN corepack enable && corepack prepare pnpm@latest --activate
+RUN corepack enable && corepack prepare pnpm@11.5.2 --activate
 
 # Copy frontend source
 # We copy the entire frontend folder but we need to ensure pnpm-lock.yaml is there
@@ -41,7 +41,7 @@ COPY resolver/ resolver/
 # Build the resolver in release mode
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/app/target \
-    cargo build --release --bin resolver && \
+    cargo build --locked --release --bin resolver && \
     cp target/release/resolver /app/monadns-resolver
 
 # Stage 3: Final runner image
@@ -62,7 +62,7 @@ COPY --from=resolver-builder /app/monadns-resolver /usr/local/bin/monadns-resolv
 # Create directory for data (if needed, based on config)
 RUN mkdir -p /opt/monadns
 
-# Exposure of ports (DNS: 53 UDP/TCP, API/Web: 8080 or as configured)
-EXPOSE 53/udp 53/tcp 8080/tcp
+# Exposure of ports (DNS: 5553 UDP/TCP, API/Web: 8080 or as configured)
+EXPOSE 5553/udp 5553/tcp 8080/tcp
 
 ENTRYPOINT ["monadns-resolver"]

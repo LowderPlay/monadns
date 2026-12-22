@@ -14,10 +14,10 @@ const initialNewEntity: GeoSource = {
   title="Geo source"
   addLabel="Add source"
   emptyMessage="No geo sources configured."
-  fetchData={api.getGeoSources}
-  addEntity={api.addGeoSource}
-  removeEntity={api.removeGeoSource}
-  syncEntity={api.syncGeoSource}
+  fetchData={api.geoSources.all}
+  addEntity={api.geoSources.save}
+  removeEntity={api.geoSources.remove}
+  syncEntity={api.geoSources.sync}
   {initialNewEntity}
   showInterface={false}
 >

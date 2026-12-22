@@ -1,7 +1,10 @@
-pub mod sqlite;
-
+mod matching;
+pub use matching::*;
+mod policy;
+pub mod subnets;
 use async_trait::async_trait;
-use std::collections::HashSet;
+pub use policy::*;
+
 use std::fmt::{Display, Formatter};
 
 #[repr(u8)]
@@ -45,6 +48,14 @@ impl PolicyId {
         }
     }
 
+    pub fn from_key(key: u32) -> anyhow::Result<Self> {
+        let id = (key & Self::NFT_MAX_ID as u32) as i64;
+        match key >> Self::NFT_ID_BITS {
+            1 => Ok(Self::DomainRule(id)),
+            2 => Ok(Self::DomainList(id)),
+            _ => anyhow::bail!("Invalid lease policy"),
+        }
+    }
     pub fn nft_key(self) -> anyhow::Result<u32> {
         let id = self.raw_id();
         anyhow::ensure!(id >= 0, "policy id must be non-negative");
@@ -86,36 +97,8 @@ pub struct Intercept {
 }
 
 #[async_trait]
-pub trait DomainController: Send + Sync {
-    async fn should_intercept(&self, domain: &str) -> Option<Intercept>;
-}
-
-#[allow(dead_code)]
-pub struct DummyDomainController {
-    domains: HashSet<String>,
-}
-
-#[allow(dead_code)]
-impl DummyDomainController {
-    pub fn new(domains: Vec<String>) -> DummyDomainController {
-        DummyDomainController {
-            domains: domains.into_iter().collect(),
-        }
-    }
-}
-
-#[async_trait]
-impl DomainController for DummyDomainController {
-    async fn should_intercept(&self, domain: &str) -> Option<Intercept> {
-        if self.domains.contains(domain) {
-            Some(Intercept {
-                interface: "default".to_string(),
-                policy_id: PolicyId::DomainList(0),
-            })
-        } else {
-            None
-        }
-    }
+pub trait DomainMatcher: Send + Sync {
+    async fn should_intercept(&self, domain: &str) -> anyhow::Result<Option<Intercept>>;
 }
 
 #[cfg(test)]

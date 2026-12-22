@@ -233,3 +233,42 @@ impl SweepableIp for u128 {
         res
     }
 }
+
+// Use the same priority sweep as steering. The default route is included
+// except where a higher priority GeoIP exclusion covers it.
+pub fn complement(networks: Vec<ipnet::IpNet>) -> Vec<ipnet::IpNet> {
+    let mut v4 = vec![(ipnet::Ipv4Net::default(), 0, 0)];
+    let mut v6 = vec![(ipnet::Ipv6Net::default(), 0, 0)];
+    for n in networks {
+        match n {
+            ipnet::IpNet::V4(n) => v4.push((n, 1, 1)),
+            ipnet::IpNet::V6(n) => v6.push((n, 1, 1)),
+        }
+    }
+    resolve_subnets::<u32>(v4)
+        .into_iter()
+        .chain(resolve_subnets::<u128>(v6))
+        .filter_map(|(n, excluded)| (excluded == 0).then_some(n))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::IpAddr;
+    #[test]
+    fn inverted_geoip_handles_full_range_boundaries() {
+        let nets = complement(vec![
+            "192.0.2.0/24".parse().unwrap(),
+            "::/0".parse().unwrap(),
+        ]);
+        let contains = |s: &str| {
+            nets.iter()
+                .any(|net| net.contains(&s.parse::<IpAddr>().unwrap()))
+        };
+        assert!(!contains("192.0.2.254"));
+        assert!(contains("192.0.3.0"));
+        assert!(contains("255.255.255.255"));
+        assert!(!contains("::1"));
+    }
+}

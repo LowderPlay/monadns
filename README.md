@@ -76,14 +76,19 @@ MonaDNS can be configured via environment variables and a TOML configuration fil
 | `MONADNS_CONFIG_PATH`  | Path to the TOML configuration file                           | `/opt/monadns/config.toml` |
 | `MONADNS_DB_PATH`      | Path to the SQLite database                                   | `/opt/monadns/db.sqlite`   |
 | `MONADNS_DNS_BIND`     | Address and port to bind the DNS server                       | `[::]:5553`                |
-| `MONADNS_HTTP_BIND`    | Address and port to bind the HTTP API / UI                    | `[::]:8080`                |
+| `MONADNS_HTTP_BIND`    | Address and port to bind the HTTP API / UI                    | `[::1]:8080`                |
 | `MONADNS_METRICS_BIND` | Optional address to bind the Prometheus exporter              | *(Disabled)*               |
 | `MONADNS_API_PASSWORD` | Optional password for configuration (uses `X-Api-Key` header) | *(Disabled, no password)*  |
+| `MONADNS_DNS_PROBE_ZONE` | Optional zone for uncached upstream probes | *(Disabled)* |
+
+The management listener defaults to IPv6 loopback. Use `MONADNS_HTTP_BIND=127.0.0.1:8080` for IPv4 loopback. For remote administration, explicitly set a trusted bind address, set `MONADNS_API_PASSWORD`, and protect the connection with TLS. Metrics and public exports are independent of API authentication.
 
 ### Configuration File (`config.toml`)
 
 The configuration file defines the network interfaces, subnets for Fake IPs, and upstream DNS resolvers.
-This configuration is fully editable via the Web UI.
+Edit settings in the Web UI. To change either fake subnet, stop the service, edit the TOML file and restart it. Reassign explicit policies before renaming or deleting an interface. The resolver reserves routing rule priority 100 with protocol 197 and the nftables table `inet monadns_steering`. Configure each routing table separately and reserve the configured marks for MonaDNS. If a table loses its route, a marked connection cannot fall through to a different outbound interface.
+
+On upgrade, back up SQLite and the configuration first. The migration preserves policy IDs and normalizes domains. For duplicates differing only by case or whitespace, the latest row ID wins and the other rows remain available in `legacy_domain_conflicts`. New installations use masquerading by default. Existing explicit SNAT addresses are retained.
 
 ```toml
 default_interface = "wg0"
@@ -101,7 +106,7 @@ name = "wg0"
 fwmark = 1
 table_id = 100
 tcp_mss_clamp = 1280
-ipv4_snat = "10.10.10.4"
+# ipv4_snat = "10.10.10.4"  # Optional address assigned to this interface
 health_check_enabled = true
 health_check_hosts = ["1.1.1.1", "2606:4700:4700::1111"]
 health_check_latency_threshold_ms = 500
@@ -127,7 +132,9 @@ type = "Quad9Https"
 Each enabled interface/host pair is checked using the global interval, timeout,
 and ping count. Probes use `ping -n -m <fwmark> -I <interface>` so the check follows the same fwmark-based routing model as steered traffic.
 
-Health is evaluated per host:
+By default every host must pass. Set `health_check_any_host = true` to accept one successful host. Missing and stale results do not qualify an interface as a healthy backup. An empty custom order disables alternatives for that interface.
+
+Health is evaluated per host.
 
 - `health_check_latency_threshold_ms`: average latency above this marks the check unhealthy.
 - `health_check_packet_loss_threshold_percent`: packet loss above this marks the check unhealthy.
@@ -161,6 +168,14 @@ Per interface:
 
 If no fallback candidate is healthy, traffic stays on the originally selected interface. Interfaces with health checks disabled are treated as usable.
 
+Established connections keep their original conntrack mark across policy changes to preserve the source NAT binding. New connections use the current effective interface. When the original path is unavailable, clients may need to reconnect. MonaDNS does not flush host conntrack state.
+
+#### DNS deadlines and monitoring
+
+Each lookup has an eight-second resolution budget. The upstream gets up to two three-second attempts. A timeout can trigger one shared resolver replacement. Configure `MONADNS_DNS_PROBE_ZONE` with a zone you control to query a unique name every 30 seconds. A valid answer, NODATA or NXDOMAIN indicates a responsive upstream. Monitor `dns_probe_healthy`, `dns_probe_seconds`, `dns_upstream_timeouts`, `dns_retries`, `dns_resolver_resets` and `nft_update_failures`.
+
+Fake address TTLs are capped at 60 seconds. SQLite stores renewable 120-second leases across restarts. Each family uses at most one million entries and returns SERVFAIL if all usable addresses are leased. The `mapped_ip_count` gauge tracks installed mappings. Traffic counters measure original-direction marked packets and conntrack replies inside the tunnel. Interface link counters can also include unrelated traffic and encapsulation.
+
 #### Upstream Resolver Types
 - `Quad9Https`, `CloudflareHttps`, `GoogleHttps`
 - `Custom`:
@@ -186,6 +201,8 @@ MonaDNS supports the widely used `geosite.dat` and `geoip.dat` binary formats fo
 
 > [!NOTE]
 > Regex rules are not supported yet.
+
+Feed downloads must return HTTP 200 within 60 seconds, contain valid entries and fit within 64 MiB. Text feeds use one ASCII domain (including punycode) or IP/CIDR per line. Blank lines and lines beginning with `#` are ignored. Manual sync waits for completion. An initial download error leaves the source configured for retry. A failed refresh retains the last valid data. Changing the source URL clears its previous entries.
 
 ## API & Documentation
 
@@ -240,3 +257,9 @@ pnpm build
 cd resolver
 cargo build
 ```
+
+## Regression checks
+
+Build the frontend first. From the repository root run `cargo test --locked --workspace`, `cargo clippy --locked --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check`.
+
+For the Linux integration test run `cargo build --locked` and `python3 tests/network.py`. It creates isolated user and network namespaces and needs unprivileged user namespaces, nftables, iproute2, util-linux, iputils ping and dig. It exercises IPv4 and IPv6 traffic, policy switches, probe failures, DNS timeouts, rollback, persistence and cleanup.

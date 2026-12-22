@@ -16,11 +16,11 @@ const initialNewEntity: DomainList = {
   title="Domain list"
   addLabel="Add list"
   emptyMessage="No domain lists configured."
-  fetchData={api.getLists}
-  addEntity={api.addList}
-  removeEntity={api.removeList}
-  syncEntity={api.syncList}
-  reorderEntities={api.reorderLists}
+  fetchData={api.domainLists.all}
+  addEntity={api.domainLists.save}
+  removeEntity={api.domainLists.remove}
+  syncEntity={api.domainLists.sync}
+  reorderEntities={api.domainLists.reorder}
   {initialNewEntity}
   geoPrefix="geosite://"
 >

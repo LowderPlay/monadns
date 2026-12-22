@@ -1,19 +1,20 @@
 <script lang="ts" generics="T extends { id?: number; url: string; update_interval_seconds: number; last_updated: string | null; interface?: string | null; }">
 import type { Snippet } from "svelte";
-import { onMount } from "svelte";
+import { onMount, untrack } from "svelte";
 import { type AvailableGeoOptions, api } from "./api";
 import InterfaceSelect from "./InterfaceSelect.svelte";
 import { toast } from "./toast_state.svelte";
+import { createPolicyManager } from "./policyManager.svelte";
 
 interface Props {
 	title: string;
 	addLabel: string;
 	emptyMessage: string;
 	fetchData: () => Promise<T[]>;
-	addEntity: (entity: T) => Promise<any>;
-	removeEntity: (id: number) => Promise<any>;
-	syncEntity: (id: number) => Promise<any>;
-	reorderEntities?: (ids: number[]) => Promise<any>;
+	addEntity: (entity: T) => Promise<unknown>;
+	removeEntity: (id: number) => Promise<unknown>;
+	syncEntity: (id: number) => Promise<unknown>;
+	reorderEntities?: (ids: number[]) => Promise<unknown>;
 	initialNewEntity: T;
 	// Snippets for customization
 	extraFields?: Snippet<[{ entity: T; useGeo: boolean }]>;
@@ -40,78 +41,47 @@ let {
 	showInterface = true,
 }: Props = $props();
 
-let items = $state<T[]>([]);
-let error = $state<string | null>(null);
-let loading = $state(true);
-let savingInterfaces = $state<Record<string, boolean>>({});
-
-// Form for adding new list
-let newEntity = $state<T>({ ...initialNewEntity });
-let adding = $state(false);
+let newEntity = $state<T>(untrack(() => ({ ...initialNewEntity })));
 
 let geoOptions = $state<AvailableGeoOptions | null>(null);
 let useGeo = $state(false);
 let selectedGeo = $state("");
 
-async function loadData() {
-	loading = true;
-	try {
-		items = await fetchData();
-		if (geoPrefix) {
-			geoOptions = await api.getGeoOptions();
-		}
-	} catch (e: any) {
-		error = e.message;
-		toast.error("Failed to load data: " + e.message);
-	} finally {
-		loading = false;
-	}
-}
+const { view, saving, loadData, add, remove, updateInterface } = createPolicyManager<T>({
+	title: () => title,
+	key: itemKey,
+	fetch: () => fetchData(),
+	save: (item) => addEntity(item),
+	afterLoad: async () => {
+		if (geoPrefix) geoOptions = await api.getGeoOptions();
+	},
+});
 
 onMount(loadData);
 
-$effect(() => {
-	if (useGeo && geoPrefix && selectedGeo) {
-		newEntity.url = geoPrefix + selectedGeo;
-	}
-});
-
+let reordering = $state(false);
 async function addItem() {
-	if (!newEntity.url) return;
-	adding = true;
-	try {
-		await addEntity(newEntity);
+	const url = useGeo && geoPrefix ? (selectedGeo ? geoPrefix + selectedGeo : "") : newEntity.url.trim();
+	if (!url || view.adding) return;
+	await add({ ...newEntity, url }, () => {
+		selectedGeo = "";
 		newEntity = { ...initialNewEntity };
-		toast.success(`${title} added`);
-		await loadData();
-	} catch (e: any) {
-		error = e.message;
-		toast.error(`Failed to add ${title.toLowerCase()}: ` + e.message);
-	} finally {
-		adding = false;
-	}
+	});
 }
 
 async function deleteItem(id: number) {
 	if (!confirm("Are you sure?")) return;
-	try {
-		await removeEntity(id);
-		toast.success(`${title} removed`);
-		await loadData();
-	} catch (e: any) {
-		error = e.message;
-		toast.error(`Failed to remove ${title.toLowerCase()}: ` + e.message);
-	}
+	await remove(() => removeEntity(id));
 }
 
 async function syncItem(id: number) {
 	try {
 		await syncEntity(id);
-		toast.success("Sync started");
+		toast.success("Sync complete");
 		await loadData();
-	} catch (e: any) {
-		error = e.message;
-		toast.error("Sync failed: " + e.message);
+	} catch (e) {
+		view.error = e instanceof Error ? e.message : String(e);
+		toast.error("Sync failed: " + view.error);
 	}
 }
 
@@ -123,41 +93,10 @@ function interfaceSelectId(item: T) {
 	return `list_interface_${itemKey(item).replace(/[^a-zA-Z0-9_-]/g, "_")}`;
 }
 
-async function updateInterface(item: T, value: string | null) {
-	const key = itemKey(item);
-	if (!key || item.interface === value || savingInterfaces[key]) return;
-
-	const previousInterface = item.interface ?? null;
-	const updated = { ...item, interface: value } as T;
-	items = items.map((current) =>
-		itemKey(current) === key ? updated : current,
-	);
-	savingInterfaces = { ...savingInterfaces, [key]: true };
-
-	try {
-		await addEntity(updated);
-		toast.success(`${title} interface updated`);
-	} catch (e: any) {
-		items = items.map((current) =>
-			itemKey(current) === key
-				? ({ ...current, interface: previousInterface } as T)
-				: current,
-		);
-		error = e.message;
-		toast.error(
-			`Failed to update ${title.toLowerCase()} interface: ` + e.message,
-		);
-	} finally {
-		const nextSavingInterfaces = { ...savingInterfaces };
-		delete nextSavingInterfaces[key];
-		savingInterfaces = nextSavingInterfaces;
-	}
-}
-
 async function moveItem(index: number, direction: "up" | "down") {
-	if (!reorderEntities) return;
+	if (!reorderEntities || reordering || saving.size) return;
 
-	const newItems = [...items];
+	const newItems = [...view.items];
 	const targetIndex = direction === "up" ? index - 1 : index + 1;
 
 	if (targetIndex < 0 || targetIndex >= newItems.length) return;
@@ -166,14 +105,17 @@ async function moveItem(index: number, direction: "up" | "down") {
 	newItems.splice(targetIndex, 0, movedItem);
 
 	try {
+		reordering = true;
 		const ids = newItems
 			.map((item) => item.id!)
 			.filter((id) => id !== undefined);
 		await reorderEntities(ids);
-		items = newItems;
+		await loadData();
 		toast.success("Order updated");
-	} catch (e: any) {
-		toast.error("Failed to reorder: " + e.message);
+	} catch (e) {
+		toast.error("Failed to reorder: " + (e instanceof Error ? e.message : String(e)));
+	} finally {
+		reordering = false;
 	}
 }
 
@@ -186,10 +128,10 @@ function formatDate(dateStr: string | null) {
 <div class="space-y-6">
   <h2 class="text-xl font-bold border-b border-zinc-800 pb-2">{title}s</h2>
 
-  {#if error}
+  {#if view.error}
     <div class="bg-red-900/20 text-red-400 p-4 border border-red-800">
-      {error}
-      <button onclick={() => error = null} class="ml-2 underline text-sm">Dismiss</button>
+      {view.error}
+      <button onclick={() => view.error = null} class="ml-2 underline text-sm">Dismiss</button>
     </div>
   {/if}
 
@@ -230,7 +172,7 @@ function formatDate(dateStr: string | null) {
 
       
       {#if showInterface}
-        <InterfaceSelect 
+        <InterfaceSelect config={view.config}
           value={newEntity.interface ?? null}
           onchange={(val) => { newEntity.interface = val; }}
         />
@@ -245,8 +187,8 @@ function formatDate(dateStr: string | null) {
         {@render extraFields({ entity: newEntity, useGeo })}
       {/if}
 
-      <button onclick={addItem} disabled={adding} class="bg-white text-black px-4 py-2 font-bold hover:bg-zinc-200 disabled:bg-zinc-600 transition-colors uppercase text-xs tracking-widest h-10">
-        {adding ? 'Adding...' : addLabel}
+      <button onclick={addItem} disabled={view.adding} class="bg-white text-black px-4 py-2 font-bold hover:bg-zinc-200 disabled:bg-zinc-600 transition-colors uppercase text-xs tracking-widest h-10">
+        {view.adding ? 'Adding...' : addLabel}
       </button>
     </div>
   </div>
@@ -275,7 +217,7 @@ function formatDate(dateStr: string | null) {
         </tr>
       </thead>
       <tbody>
-        {#each items as item, i}
+        {#each view.items as item, i}
           <tr class="border-b border-zinc-900 hover:bg-zinc-900/50">
             <td class="p-2 truncate max-w-xs" title={item.id?.toString()}>
               <div class="flex items-center gap-2">
@@ -289,7 +231,7 @@ function formatDate(dateStr: string | null) {
                     >▲</button>
                     <button 
                       onclick={() => moveItem(i, 'down')} 
-                      disabled={i === items.length - 1}
+                      disabled={i === view.items.length - 1}
                       class="text-[10px] hover:text-white disabled:text-zinc-700 transition-colors"
                       title="Move Down"
                     >▼</button>
@@ -301,13 +243,13 @@ function formatDate(dateStr: string | null) {
             <td class="p-2 truncate max-w-xs" title={item.url}>{item.url}</td>
             {#if showInterface}
               <td class="p-2 text-center text-sm font-mono text-zinc-400 min-w-40">
-                <InterfaceSelect
+                <InterfaceSelect config={view.config}
                   id={interfaceSelectId(item)}
                   value={item.interface ?? null}
                   onchange={(val) => updateInterface(item, val)}
                   showLabel={false}
                   compact
-                  disabled={savingInterfaces[itemKey(item)]}
+                  disabled={reordering || saving.has(itemKey(item))}
                 />
               </td>
             {/if}
@@ -324,7 +266,7 @@ function formatDate(dateStr: string | null) {
             </td>
           </tr>
         {/each}
-        {#if items.length === 0 && !loading}
+        {#if view.items.length === 0 && !view.loading}
           <tr>
             <td colspan="7" class="p-12 text-center text-zinc-600 italic tracking-wide">{emptyMessage}</td>
           </tr>

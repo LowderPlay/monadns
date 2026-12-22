@@ -1,4 +1,5 @@
-use crate::domain_controller::{DomainController, Intercept, PolicyId};
+mod upstream;
+use crate::domain::{DomainMatcher, Intercept, PolicyId};
 use crate::failover;
 use crate::fake_ip::IpManager;
 use crate::health_check::InterfaceHealthRegistry;
@@ -16,6 +17,9 @@ use log::{debug, error};
 use std::net::IpAddr;
 use std::str::FromStr;
 use std::sync::Arc;
+use tokio::sync::Mutex;
+use tokio::time::{Duration, Instant, timeout};
+use upstream::UpstreamResult;
 
 use crate::config::Config;
 
@@ -24,7 +28,9 @@ pub struct HandlerState {
     pub v4: IpManager,
     pub v6: IpManager,
     pub upstream: Arc<ArcSwap<TokioResolver>>,
-    pub domain_controller: Arc<dyn DomainController>,
+    pub recovery: Mutex<Option<Instant>>,
+    pub gate: Arc<tokio::sync::RwLock<()>>,
+    pub domain: Arc<dyn DomainMatcher>,
     pub route_controller: Arc<dyn RouteController>,
     pub health_status: InterfaceHealthRegistry,
 }
@@ -51,7 +57,7 @@ impl FakeIpHandler {
         let mut params = vec![];
         for (k, v) in svcb.svc_params() {
             params.push((
-                k.clone(),
+                *k,
                 match v {
                     SvcParamValue::Ipv4Hint(IpHint(a)) => {
                         let mut ips = vec![];
@@ -61,7 +67,7 @@ impl FakeIpHandler {
                                 .get_or_assign_ip(&IpAddr::V4(ip.0), policy_id, fwmark)
                                 .await?
                             else {
-                                unimplemented!()
+                                anyhow::bail!("Incorrect mapping family")
                             };
                             ips.push(A(ipv4));
                         }
@@ -75,7 +81,7 @@ impl FakeIpHandler {
                                 .get_or_assign_ip(&IpAddr::V6(ip.0), policy_id, fwmark)
                                 .await?
                             else {
-                                unimplemented!()
+                                anyhow::bail!("Incorrect mapping family")
                             };
                             ips.push(AAAA(ipv6));
                         }
@@ -94,51 +100,41 @@ impl FakeIpHandler {
     }
 }
 
-#[async_trait::async_trait]
-impl RequestHandler for FakeIpHandler {
-    async fn handle_request<R: ResponseHandler>(
-        &self,
-        request: &Request,
-        mut response_handle: R,
-    ) -> ResponseInfo {
+struct Answer {
+    code: ResponseCode,
+    answers: Vec<Record>,
+    soa: Vec<Record>,
+    additional: Vec<Record>,
+}
+
+impl Answer {
+    fn empty(code: ResponseCode) -> Self {
+        Self {
+            code,
+            answers: vec![],
+            soa: vec![],
+            additional: vec![],
+        }
+    }
+}
+
+impl FakeIpHandler {
+    async fn answer(&self, request: &Request) -> anyhow::Result<Answer> {
         let state = self.state.load();
-        let query = match request.queries() {
-            [q] => q,
-            _ => unimplemented!("one query only is supported"),
+        let [query] = request.queries() else {
+            return Ok(Answer::empty(ResponseCode::FormErr));
         };
         let name = query.name().to_string();
-        let query_type = query.query_type().to_string();
-        let mut header = Header::response_from_request(request.header());
-        header.set_recursion_available(true);
-        let builder = MessageResponseBuilder::from_message_request(request);
         debug!("query: [{}] {}", query.query_type(), name);
-
-        let upstream = state.upstream.load();
-        let lookup = match upstream.lookup(&name, query.query_type()).await {
-            Ok(lookup) => lookup,
-            Err(e) => {
-                let code = match e.kind() {
-                    ProtoErrorKind::NoRecordsFound(hickory_proto::NoRecords {
-                        response_code: ResponseCode::NXDomain,
-                        ..
-                    }) => ResponseCode::NXDomain,
-                    ProtoErrorKind::NoRecordsFound(_) => ResponseCode::NoError,
-                    _ => ResponseCode::ServFail,
-                };
-                header.set_response_code(code);
-
-                metrics::counter!("dns_queries_total", "type" => query_type, "intercepted" => "false", "response_code" => code.to_string()).increment(1);
-                return response_handle
-                    .send_response(builder.build_no_records(header))
-                    .await
-                    .unwrap();
-            }
+        let lookup = match self.lookup(&name, query.query_type()).await? {
+            UpstreamResult::Records(lookup) => lookup,
+            UpstreamResult::Negative(answer) => return Ok(answer),
         };
-
+        let _gate = state.gate.read().await;
         if let Some(Intercept {
             interface,
             policy_id,
-        }) = state.domain_controller.should_intercept(&name).await
+        }) = state.domain.should_intercept(&name).await?
         {
             let config = state.config.load();
             let iface_config = failover::resolve_effective_interface(
@@ -152,6 +148,7 @@ impl RequestHandler for FakeIpHandler {
 
             let mut records = lookup.records().to_vec();
             for r in &mut records {
+                let ttl = r.ttl().min(60);
                 let real_ip = match r.data() {
                     RData::A(a) => {
                         state
@@ -169,7 +166,7 @@ impl RequestHandler for FakeIpHandler {
                         let svcb = self.handle_svcb(svcb, policy_id, fwmark).await;
                         match svcb {
                             Ok(svcb) => {
-                                r.set_data(RData::HTTPS(HTTPS(svcb))).set_ttl(60);
+                                r.set_data(RData::HTTPS(HTTPS(svcb))).set_ttl(ttl);
                                 continue;
                             }
                             Err(e) => Err(e),
@@ -179,7 +176,7 @@ impl RequestHandler for FakeIpHandler {
                         let svcb = self.handle_svcb(svcb, policy_id, fwmark).await;
                         match svcb {
                             Ok(svcb) => {
-                                r.set_data(RData::SVCB(svcb)).set_ttl(60);
+                                r.set_data(RData::SVCB(svcb)).set_ttl(ttl);
                                 continue;
                             }
                             Err(e) => Err(e),
@@ -191,16 +188,12 @@ impl RequestHandler for FakeIpHandler {
                 match real_ip {
                     Ok(IpAddr::V4(v4)) => r.set_data(RData::A(A(v4))),
                     Ok(IpAddr::V6(v6)) => r.set_data(RData::AAAA(AAAA(v6))),
-                    Err(e) => {
-                        error!("failed to assign ip {}", e);
-                        header.set_response_code(ResponseCode::ServFail);
-                        metrics::counter!("dns_queries_total", "type" => query_type, "intercepted" => "true", "response_code" => "Server Failure").increment(1);
-                        return response_handle.send_response(builder.build_no_records(header)).await.unwrap();
-                    }
-                }.set_ttl(60);
+                    Err(e) => return Err(e),
+                }
+                .set_ttl(ttl);
             }
 
-            let additionals = [
+            let additional = vec![
                 Record::from_rdata(
                     Name::from_str("reason.monadns.").unwrap(),
                     60,
@@ -213,15 +206,61 @@ impl RequestHandler for FakeIpHandler {
                 ),
             ];
 
-            let response = builder.build(header, &records, [], [], &additionals);
-            metrics::counter!("dns_queries_total", "type" => query_type, "intercepted" => "true", "response_code" => "No Error").increment(1);
-            return response_handle.send_response(response).await.unwrap();
+            return Ok(Answer {
+                answers: records,
+                additional,
+                ..Answer::empty(ResponseCode::NoError)
+            });
         }
-
-        metrics::counter!("dns_queries_total", "type" => query_type, "intercepted" => "false", "response_code" => "No Error").increment(1);
-        response_handle
-            .send_response(builder.build(header, lookup.records(), [], [], []))
+        Ok(Answer {
+            answers: lookup.records().to_vec(),
+            ..Answer::empty(ResponseCode::NoError)
+        })
+    }
+}
+#[async_trait::async_trait]
+impl RequestHandler for FakeIpHandler {
+    async fn handle_request<R: ResponseHandler>(
+        &self,
+        request: &Request,
+        mut response_handle: R,
+    ) -> ResponseInfo {
+        let mut header = Header::response_from_request(request.header());
+        header.set_recursion_available(true);
+        let result = timeout(Duration::from_secs(8), self.answer(request))
             .await
-            .unwrap()
+            .map_err(anyhow::Error::from)
+            .and_then(|v| v);
+        let Answer {
+            code,
+            answers,
+            soa,
+            additional,
+        } = result.unwrap_or_else(|e| {
+            error!("DNS resolution failed: {e}");
+            Answer::empty(ResponseCode::ServFail)
+        });
+        header.set_response_code(code);
+        let kind = request
+            .queries()
+            .first()
+            .map(|q| q.query_type().to_string())
+            .unwrap_or_default();
+        metrics::counter!("dns_queries_total","type"=>kind,"intercepted"=>(!additional.is_empty()).to_string(),"response_code"=>code.to_string()).increment(1);
+        let response = MessageResponseBuilder::from_message_request(request).build(
+            header,
+            &answers,
+            [],
+            &soa,
+            &additional,
+        );
+        response_handle
+            .send_response(response)
+            .await
+            .unwrap_or_else(|e| {
+                error!("DNS response failed: {e}");
+                header.set_response_code(ResponseCode::ServFail);
+                header.into()
+            })
     }
 }

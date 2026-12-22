@@ -23,6 +23,7 @@ export interface InterfaceConfig {
 	ipv4_snat: string | null;
 	ipv6_snat: string | null;
 	health_check_enabled: boolean;
+	health_check_any_host: boolean;
 	health_check_hosts: string[];
 	health_check_latency_threshold_ms: number;
 	health_check_packet_loss_threshold_percent: number;
@@ -133,7 +134,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 	}
 
 	if (!response.ok) {
-		const error = await response.text();
+		const error = response.headers.get("content-type")?.includes("application/json")
+			? (await response.json()).error
+			: await response.text();
 		throw new Error(error || response.statusText);
 	}
 
@@ -142,6 +145,29 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 		return response.json();
 	}
 	return response.text() as unknown as T;
+}
+
+function resource<T, Id extends string | number>(path: string) {
+	return {
+		all: () => request<T[]>(path),
+		save: (item: T) => request<string>(path, { method: "POST", body: JSON.stringify(item) }),
+		remove: (id: Id) => request<string>(`${path}/${encodeURIComponent(id)}`, { method: "DELETE" }),
+	};
+}
+
+function source<T>(path: string) {
+	return {
+		...resource<T, number>(path),
+		sync: (id: number) => request<string>(`${path}/${id}/sync`, { method: "POST" }),
+	};
+}
+
+function orderedList<T>(path: string) {
+	return {
+		...source<T>(path),
+		reorder: (ids: number[]) =>
+			request<string>(`${path}/reorder`, { method: "POST", body: JSON.stringify(ids) }),
+	};
 }
 
 export const api = {
@@ -154,64 +180,10 @@ export const api = {
 	getInterfaceHealth: () =>
 		request<InterfaceHealthStatus[]>("/api/health/interfaces"),
 
-	getDomains: () => request<DomainRule[]>("/api/domains"),
-	addDomain: (rule: DomainRule) =>
-		request<string>("/api/domains", {
-			method: "POST",
-			body: JSON.stringify(rule),
-		}),
-	removeDomain: (domain: string) =>
-		request<string>(`/api/domains/${domain}`, { method: "DELETE" }),
-
-	getLists: () => request<DomainList[]>("/api/lists"),
-	addList: (list: DomainList) =>
-		request<string>("/api/lists", {
-			method: "POST",
-			body: JSON.stringify(list),
-		}),
-	removeList: (id: number) =>
-		request<string>(`/api/lists/${id}`, { method: "DELETE" }),
-	syncList: (id: number) =>
-		request<string>(`/api/lists/${id}/sync`, { method: "POST" }),
-	reorderLists: (ids: number[]) =>
-		request<string>("/api/lists/reorder", {
-			method: "POST",
-			body: JSON.stringify(ids),
-		}),
-
-	getIps: () => request<IpRule[]>("/api/ips"),
-	addIp: (rule: IpRule) =>
-		request<string>("/api/ips", { method: "POST", body: JSON.stringify(rule) }),
-	removeIp: (subnet: string) =>
-		request<string>(`/api/ips/${encodeURIComponent(subnet)}`, {
-			method: "DELETE",
-		}),
-
-	getIpLists: () => request<IpList[]>("/api/ip-lists"),
-	addIpList: (list: IpList) =>
-		request<string>("/api/ip-lists", {
-			method: "POST",
-			body: JSON.stringify(list),
-		}),
-	removeIpList: (id: number) =>
-		request<string>(`/api/ip-lists/${id}`, { method: "DELETE" }),
-	syncIpList: (id: number) =>
-		request<string>(`/api/ip-lists/${id}/sync`, { method: "POST" }),
-	reorderIpLists: (ids: number[]) =>
-		request<string>("/api/ip-lists/reorder", {
-			method: "POST",
-			body: JSON.stringify(ids),
-		}),
-
-	getGeoSources: () => request<GeoSource[]>("/api/geo-sources"),
-	addGeoSource: (source: GeoSource) =>
-		request<string>("/api/geo-sources", {
-			method: "POST",
-			body: JSON.stringify(source),
-		}),
-	removeGeoSource: (id: number) =>
-		request<string>(`/api/geo-sources/${id}`, { method: "DELETE" }),
-	syncGeoSource: (id: number) =>
-		request<string>(`/api/geo-sources/${id}/sync`, { method: "POST" }),
+	domains: resource<DomainRule, string>("/api/domains"),
+	ips: resource<IpRule, string>("/api/ips"),
+	domainLists: orderedList<DomainList>("/api/lists"),
+	ipLists: orderedList<IpList>("/api/ip-lists"),
+	geoSources: source<GeoSource>("/api/geo-sources"),
 	getGeoOptions: () => request<AvailableGeoOptions>("/api/geo-options"),
 };

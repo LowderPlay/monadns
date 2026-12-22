@@ -14,10 +14,11 @@ services:
     #  - MONADNS_CONFIG_PATH=/opt/monadns/config.toml
     #  - MONADNS_DB_PATH=/opt/monadns/db.sqlite
     #  - MONADNS_DNS_BIND=[::]:5553
-    #  - MONADNS_HTTP_BIND=[::]:8080
+    #  - MONADNS_HTTP_BIND=[::1]:8080
+    # Set MONADNS_API_PASSWORD before enabling remote management.
 
-    # Uncomment to enable Prometheus exporter:
-      - MONADNS_METRICS_BIND=[::]:9000
+    # Uncomment to enable a local Prometheus exporter:
+    #  - MONADNS_METRICS_BIND=[::1]:9000
       - RUST_LOG=info
     volumes:
       - data:/opt/monadns

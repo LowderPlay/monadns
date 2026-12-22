@@ -33,7 +33,9 @@ fn resolve_effective_interface_at(
         FailoverMode::Disabled => unreachable!(),
     };
 
-    let candidates = if failover_interfaces.is_empty() {
+    let candidates = if failover_interfaces.is_empty()
+        && matches!(desired.failover_mode, FailoverMode::Global)
+    {
         config
             .interfaces
             .iter()
@@ -59,70 +61,38 @@ fn resolve_effective_interface_at(
         .unwrap_or_else(|| desired.clone())
 }
 
-pub fn is_interface_healthy(
-    config: &Config,
-    interface_name: &str,
-    health_status: &InterfaceHealthRegistry,
-) -> bool {
-    let Some(interface) = config
-        .interfaces
-        .iter()
-        .find(|interface| interface.name == interface_name)
-    else {
-        return false;
-    };
-
-    if !interface.health_check_enabled || interface.health_check_hosts.is_empty() {
-        return true;
-    }
-
-    interface.health_check_hosts.iter().all(|host| {
-        health_status
-            .get(&(interface.name.clone(), host.clone()))
-            .is_none_or(|status| status.healthy)
-    })
-}
-
 fn is_interface_eligible(
     config: &Config,
     interface_name: &str,
     health_status: &InterfaceHealthRegistry,
     now_ms: i64,
 ) -> bool {
-    if !is_interface_healthy(config, interface_name, health_status) {
-        return false;
-    }
-
-    let recovery_delay_ms = config.failover_recovery_delay_seconds.saturating_mul(1000) as i64;
-    if recovery_delay_ms == 0 {
-        return true;
-    }
-
-    let Some(interface) = config
-        .interfaces
-        .iter()
-        .find(|interface| interface.name == interface_name)
-    else {
+    let Some(interface) = config.interfaces.iter().find(|i| i.name == interface_name) else {
         return false;
     };
-
-    if !interface.health_check_enabled || interface.health_check_hosts.is_empty() {
+    if !interface.health_check_enabled {
         return true;
     }
-
-    interface.health_check_hosts.iter().all(|host| {
+    let max_age = config.health_max_age_ms();
+    let eligible = |host: &String| {
         health_status
             .get(&(interface.name.clone(), host.clone()))
-            .is_none_or(|status| {
-                if status.last_unhealthy_at_ms.is_none() {
-                    return true;
-                }
-
-                status
-                    .healthy_since_ms
-                    .is_some_and(|healthy_since_ms| now_ms - healthy_since_ms >= recovery_delay_ms)
+            .is_some_and(|status| {
+                status.enabled
+                    && status.healthy
+                    && now_ms.saturating_sub(status.updated_at_ms) <= max_age
+                    && (status.last_unhealthy_at_ms.is_none()
+                        || status.healthy_since_ms.is_some_and(|since| {
+                            now_ms.saturating_sub(since)
+                                >= config.failover_recovery_delay_seconds as i64 * 1000
+                        }))
             })
-    })
+    };
+    if interface.health_check_any_host {
+        interface.health_check_hosts.iter().any(eligible)
+    } else {
+        interface.health_check_hosts.iter().all(eligible)
+    }
 }
 
 #[cfg(test)]
@@ -175,7 +145,7 @@ mod tests {
                     packet_loss_percent: if *healthy { 0.0 } else { 100.0 },
                     healthy_since_ms: if *healthy { Some(1) } else { None },
                     last_unhealthy_at_ms: if *healthy { None } else { Some(1) },
-                    updated_at_ms: 1,
+                    updated_at_ms: chrono::Utc::now().timestamp_millis(),
                     error: None,
                 },
             );
@@ -282,5 +252,37 @@ mod tests {
         let effective = resolve_effective_interface_at(&config, Some("warp0"), &registry, 91_000);
 
         assert_eq!(effective.name, "warp0");
+    }
+
+    #[test]
+    fn custom_empty_and_expired_probes_do_not_select_an_unwanted_backup() {
+        let mut config = config();
+        let registry = registry_with(&[("warp0", false), ("warp1", true)]);
+        config.interfaces[1].failover_mode = FailoverMode::Custom;
+        assert_eq!(
+            resolve_effective_interface(&config, None, &registry).name,
+            "warp0"
+        );
+        config.interfaces[1].failover_mode = FailoverMode::Global;
+        assert_eq!(
+            resolve_effective_interface_at(
+                &config,
+                None,
+                &registry,
+                chrono::Utc::now().timestamp_millis() + 90000
+            )
+            .name,
+            "warp0"
+        );
+        config.interfaces[0].health_check_hosts.push("::1".into());
+        assert_eq!(
+            resolve_effective_interface(&config, None, &registry).name,
+            "warp0"
+        );
+        config.interfaces[0].health_check_any_host = true;
+        assert_eq!(
+            resolve_effective_interface(&config, None, &registry).name,
+            "warp1"
+        );
     }
 }
