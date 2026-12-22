@@ -1,8 +1,12 @@
 # <img src="frontend/public/icon.svg" alt="MonaDNS Logo" align="center" height="48"> MonaDNS
 
-MonaDNS is a transparent DNS-based traffic steering tool and resolver. It intercepts DNS queries for configured domains, responds with "Fake IPs", and automatically manages Linux networking rules (`nftables` and `iproute2`) to steer traffic destined to these fake IPs into specific network interfaces and routing tables. 
+MonaDNS routes traffic by domain or IP subnet on Linux routers and gateways. For example, you can send traffic for `media.example.net` through a WireGuard tunnel, use a second tunnel if the first goes down, and leave other traffic on the normal route.
 
-This functionality provides a lightweight, transparent proxying mechanism akin to the fake-ip features found in tools like Clash or Surge, designed to run directly on Linux routers or gateways.
+For a matching domain, MonaDNS returns a temporary IPv4 or IPv6 address from a local pool. When a client connects to that address, Linux translates it to the real destination and routes the connection through the selected interface. Clients need to use MonaDNS for DNS and route the fake address ranges through the gateway.
+
+[Requirements](#requirements) · [Configuration](#configuration) · [Web interface](#web-interface) · [Docker](#docker-support) · [Development](#development)
+
+![MonaDNS dashboard with a ten-minute query chart, interface health and routing policy counts](docs/screenshots/dashboard.png)
 
 ## Features
 
@@ -13,11 +17,11 @@ This functionality provides a lightweight, transparent proxying mechanism akin t
 - **High Availability Failover**: Automatically switches policies away from unhealthy interfaces using a global or per-interface fallback order, then switches back after a configurable recovery delay.
 - **Automated NAT/Masquerade**: Optionally applies SNAT or Masquerade to the steered traffic per interface.
 - **TCP MSS Clamping**: Built-in support for MSS clamping to prevent fragmentation issues on tunnel interfaces (e.g., WireGuard).
-- **Upstream DNS Support**: Resolves non-intercepted domains via standard upstream resolvers including Quad9, Cloudflare, Google, or custom servers via UDP, DNS-over-TLS (DoT), or DNS-over-HTTPS (DoH).
+- **Upstream DNS** supports Quad9, Cloudflare, Google and custom servers over UDP, TCP, DNS-over-TLS or DNS-over-HTTPS. [DNS routing](#upstream-dns-routing) can follow the same interface as the domain policy.
 - **Domain & IP Lists Management**: Supports adding individual domains/subnets or syncing lists from external sources.
 - **GeoSite & GeoIP Support**: Integrated support for V2Ray-compatible `geosite.dat` and `geoip.dat` files for bulk domain and IP management.
 - **Virtual Geo Protocols**: Reference geo categories directly in your lists using `geosite://<category>` or `geoip://<category>` (e.g., `geosite://google`, `geoip://cn`).
-- **Integrated Web Interface**: A modern web UI built with Svelte 5 and TailwindCSS for managing configuration, domains, IPs, and lists.
+- **Web interface** includes a live dashboard, rule toggles, drag-and-drop list ordering and a rule tester.
 - **REST API**: Fully documented OpenAPI (Swagger) endpoints for programmatic management.
 - **Prometheus Metrics**: Built-in Prometheus exporter for monitoring DNS query metrics, traffic statistics, and interface health.
 
@@ -38,7 +42,9 @@ This functionality provides a lightweight, transparent proxying mechanism akin t
 The project is structured into two main components:
 
 ### Backend (`resolver/`)
+
 A high-performance Rust application built with `hickory-dns` (for DNS handling), `axum` (for the HTTP API), and `nftables` / `rtnetlink` (for Linux network management).
+
 - Serves as the primary DNS server.
 - Manages multiple egress interfaces using `fwmark` and custom routing tables.
 - Embeds and serves the pre-built Svelte frontend.
@@ -46,6 +52,7 @@ A high-performance Rust application built with `hickory-dns` (for DNS handling),
 - Modifies Linux networking state (requires appropriate capabilities, e.g., `CAP_NET_ADMIN` or `root`).
 
 ### Frontend (`frontend/`)
+
 A Single Page Application (SPA) built with Svelte 5 and Vite. It interacts with the backend REST API to allow users to manage the DNS rules, IP rules, subscriptions, and core network configurations.
 
 ## Requirements
@@ -54,9 +61,11 @@ A Single Page Application (SPA) built with Svelte 5 and Vite. It interacts with 
 - **Root Privileges / Capabilities**: Running the backend requires root access or `CAP_NET_ADMIN` to manipulate network interfaces, routing tables, and firewall rules. Health checks also require ICMP support, usually `CAP_NET_RAW`; `ping -m <fwmark>` additionally needs `CAP_NET_ADMIN`.
 - **Routing Tables**: For each interface you want to steer traffic through, you must ensure a default route exists in the corresponding routing table.
   For example, if you use interface `wg0` with table `100`:
+
   ```bash
   sudo ip route add default dev wg0 table 100
   ```
+
   If you use `wg-quick`, you can set `Table = 100` in your Wireguard configuration to add the route automatically.
 
 - **System Settings**:
@@ -71,15 +80,15 @@ MonaDNS can be configured via environment variables and a TOML configuration fil
 
 ### Environment Variables
 
-| Variable               | Description                                                   | Default                    |
-|:-----------------------|:--------------------------------------------------------------|:---------------------------|
-| `MONADNS_CONFIG_PATH`  | Path to the TOML configuration file                           | `/opt/monadns/config.toml` |
-| `MONADNS_DB_PATH`      | Path to the SQLite database                                   | `/opt/monadns/db.sqlite`   |
-| `MONADNS_DNS_BIND`     | Address and port to bind the DNS server                       | `[::]:5553`                |
-| `MONADNS_HTTP_BIND`    | Address and port to bind the HTTP API / UI                    | `[::1]:8080`                |
-| `MONADNS_METRICS_BIND` | Optional address to bind the Prometheus exporter              | *(Disabled)*               |
-| `MONADNS_API_PASSWORD` | Optional password for configuration (uses `X-Api-Key` header) | *(Disabled, no password)*  |
-| `MONADNS_DNS_PROBE_ZONE` | Optional zone for uncached upstream probes | *(Disabled)* |
+| Variable                 | Description                                                   | Default                    |
+| :----------------------- | :------------------------------------------------------------ | :------------------------- |
+| `MONADNS_CONFIG_PATH`    | Path to the TOML configuration file                           | `/opt/monadns/config.toml` |
+| `MONADNS_DB_PATH`        | Path to the SQLite database                                   | `/opt/monadns/db.sqlite`   |
+| `MONADNS_DNS_BIND`       | Address and port to bind the DNS server                       | `[::]:5553`                |
+| `MONADNS_HTTP_BIND`      | Address and port to bind the HTTP API / UI                    | `[::1]:8080`               |
+| `MONADNS_METRICS_BIND`   | Optional address to bind the Prometheus exporter              | _(Disabled)_               |
+| `MONADNS_API_PASSWORD`   | Optional password for configuration (uses `X-Api-Key` header) | _(Disabled, no password)_  |
+| `MONADNS_DNS_PROBE_ZONE` | Optional zone for uncached upstream probes                    | _(Disabled)_               |
 
 The management listener defaults to IPv6 loopback. Use `MONADNS_HTTP_BIND=127.0.0.1:8080` for IPv4 loopback. For remote administration, explicitly set a trusted bind address, set `MONADNS_API_PASSWORD`, and protect the connection with TLS. Metrics and public exports are independent of API authentication.
 
@@ -188,6 +197,7 @@ Each lookup has an eight-second resolution budget. The upstream gets up to two t
 Fake address TTLs are capped at 60 seconds. SQLite stores renewable 120-second leases across restarts. Each family uses at most one million entries and returns SERVFAIL if all usable addresses are leased. The `mapped_ip_count` gauge tracks installed mappings. Traffic counters measure original-direction marked packets and conntrack replies inside the tunnel. Interface link counters can also include unrelated traffic and encapsulation.
 
 #### Upstream Resolver Types
+
 - `Quad9Https`, `CloudflareHttps`, `GoogleHttps`
 - `Custom`:
   ```toml
@@ -205,9 +215,9 @@ MonaDNS supports the widely used `geosite.dat` and `geoip.dat` binary formats fo
 
 1.  **Add Geo Sources:** In the "Geo Sources" tab, add URLs to your `.dat` files (e.g., from [v2fly/domain-list-community](https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat) or [v2fly/geoip](https://github.com/v2fly/geoip/releases/latest/download/geoip.dat)).
 2.  **Use Categories:** Once synced, you can use categories from these files in your Domain or IP lists using the following formats:
-    *   `geosite://google` - All domains in the Google category.
-    *   `geosite://cn` - All domains associated with China.
-    *   `geoip://ir` - All IP subnets for Iran.
+    - `geosite://google` - All domains in the Google category.
+    - `geosite://cn` - All domains associated with China.
+    - `geoip://ir` - All IP subnets for Iran.
 3.  **Efficiency:** MonaDNS decodes these files once and stores them in its database. Matching against these lists is highly optimized using a domain specificity fast-path.
 
 > [!NOTE]
@@ -215,21 +225,43 @@ MonaDNS supports the widely used `geosite.dat` and `geoip.dat` binary formats fo
 
 Feed downloads must return HTTP 200 within 60 seconds, contain valid entries and fit within 64 MiB. Text feeds use one ASCII domain (including punycode) or IP/CIDR per line. Blank lines and lines beginning with `#` are ignored. Manual sync waits for completion. An initial download error leaves the source configured for retry. A failed refresh retains the last valid data. Changing the source URL clears its previous entries.
 
-## Dashboard and policy controls
+## Web interface
 
-The dashboard refreshes every five seconds while visible. Traffic totals and average DNS resolution time cover the current resolver process. The chart keeps ten minutes of ten-second aggregates in memory without recording query names or client addresses. Failures count SERVFAIL responses. These metrics work with the Prometheus exporter disabled.
+Open [MonaDNS on IPv6 loopback](http://[::1]:8080/) from the gateway, or use the address configured in `MONADNS_HTTP_BIND`. Each page and Settings tab has a bookmarkable URL, such as `/#domain-rules` or `/#settings/interfaces`. Back, Forward and refresh preserve the selected view. If you leave Settings with unsaved edits, MonaDNS asks before discarding them.
 
-- Use the **Enabled** switch on individual domain and IP rules to pause matching without deleting the rule. Existing rules remain enabled after migration. Disabled rules are skipped in exports and matching, so another rule or list can still match.
-- Drag domain or IP lists by the grip, or use the up and down buttons. Clear the search filter to reorder. Earlier lists have priority.
-- Enter a domain, IPv4 address or IPv6 address in **Rule tester** to preview a policy, matching pattern, source and effective route. The tester evaluates domain and subnet policies separately, without sending DNS queries or changing hit counters. It does not inspect existing fake-IP leases or conntrack state.
-- IP routing updates may take a few seconds. Existing connections keep their original marks and cached DNS answers can outlive a policy change.
+### Read the dashboard
 
-The management API exposes the dashboard at `GET /api/dashboard` and accepts a JSON body such as `{"value":"example.org"}` at `POST /api/rules/test`. A successful test returns a decision or JSON `null` for no match. Rule writes accept an optional boolean `enabled`. Omitting it preserves the state on updates and enables new rules.
+The [dashboard screenshot](docs/screenshots/dashboard.png) shows how to spot a failover. **Interface health** shows packet loss on `wg-east` and identifies `wg-west` as the active default route. **Routing policies** counts enabled rules, lists and active fake IP leases.
+
+The dashboard refreshes every five seconds while visible. Totals and average resolution time cover the current resolver process. Failures count SERVFAIL responses. The chart keeps ten minutes of ten-second aggregates in memory without storing query names or client addresses. It works with the Prometheus exporter disabled.
+
+### Route a domain
+
+In **Domain rules**, choose **Add domain**, enter `media.example.net`, select `wg-east` and enable **Include subdomains**. The rule now covers `video.media.example.net` too. An explicit domain rule takes priority over a matching list.
+
+![Domain rules showing media.example.net assigned to wg-east with subdomains included and a disabled backup rule](docs/screenshots/domain-rules.png)
+
+Use **Enabled** to pause a domain or IP rule without deleting it. Existing rules remain enabled after migration. Disabled rules are skipped during matching and export, so another rule or list can still apply.
+
+### Set list priority
+
+In **Domain lists** or **IP lists**, clear the search filter and drag a row by its grip, or use the up and down arrows. Higher rows take priority. In the example, a domain shared by the office feed and the streaming category follows the office feed unless an explicit rule overrides it.
+
+![Domain lists ordered by priority with drag handles, move buttons and interface selectors](docs/screenshots/domain-lists.png)
+
+### Check the effective route
+
+Open **Rule tester**, enter `video.media.example.net` and select **Test rule**. The matching rule specifies `wg-east`, but failover selects `wg-west` and routing table `101`. With **Follow domain policy** enabled, upstream DNS also uses `wg-west`.
+
+![Rule tester showing the media.example.net match, failover from wg-east to wg-west, DNS interface, firewall mark and routing table](docs/screenshots/rule-tester.png)
+
+The tester previews new connections without sending DNS queries, running probes or changing hit counters. Test an IPv4 or IPv6 address separately to check subnet policies. The tester does not inspect existing fake IP leases or conntrack state. IP routing updates may take a few seconds, and cached answers or established connections can outlive a policy change.
 
 ## API & Documentation
 
-When running, the application exposes a Swagger UI for exploring and testing the REST API. You can access it by navigating to:
-`http://<MONADNS_HTTP_BIND>/swagger`
+Open `/swagger` on the management listener to explore the REST API.
+
+The management API exposes the dashboard at `GET /api/dashboard` and accepts a JSON body such as `{"value":"example.org"}` at `POST /api/rules/test`. A successful test returns a decision or JSON `null` for no match. Rule writes accept an optional boolean `enabled`. Omitting it preserves the state on updates and enables new rules.
 
 ## Docker Support
 
@@ -252,6 +284,7 @@ The Dockerfile uses a multi-stage build to compile both the Svelte frontend and 
 ## Development
 
 ### Frontend
+
 ```bash
 cd frontend
 pnpm install
@@ -259,11 +292,13 @@ pnpm dev
 ```
 
 ### Backend
+
 ```bash
 cd resolver
 cargo run
 ```
-*(Note: Running the backend typically requires root privileges due to its interaction with `nftables`)*
+
+_(Note: Running the backend typically requires root privileges due to its interaction with `nftables`)_
 
 ## Building
 
