@@ -188,7 +188,7 @@
 			</Tabs.Root>
 		{/if}
 		{#if useGeo && geoPrefix && geoOptions}
-			{@const categories = geoPrefix === "geosite://" ? geoOptions.geosite : geoOptions.geoip}
+			{const categories = $derived(geoPrefix === "geosite://" ? geoOptions.geosite : geoOptions.geoip)}
 			<div class="field">
 				<label for="category">Category</label>
 				<NativeSelect id="category" required bind:value={selectedGeo}>

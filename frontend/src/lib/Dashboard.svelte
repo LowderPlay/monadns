@@ -118,9 +118,9 @@
 	</div>
 	{#if error}<p class="text-destructive" role="alert">{error}</p>{/if}
 	{#if data}
-		{@const { traffic, policies } = data}
-		{@const { history } = traffic}
-		{@const max = Math.max(4, Math.ceil(Math.max(...history.map((s) => s.queries)) / 4) * 4)}
+		{const { traffic, policies } = $derived(data)}
+		{const { history } = $derived(traffic)}
+		{const max = $derived(Math.max(4, Math.ceil(Math.max(...history.map((s) => s.queries)) / 4) * 4))}
 		<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
 			{#each metrics(traffic) as metric}
 				<Card class="ring-border gap-2 p-4 sm:p-5">
@@ -230,8 +230,8 @@
 						→ {data.effective_interface} (failover){/if}
 				</p>
 				{#each data.interfaces as iface}
-					{@const results = iface.probes.filter((s) => s.enabled && iface.hosts.includes(s.host))}
-					{@const state = interfaceState(iface.enabled, iface.any_host, iface.hosts.length, results)}
+					{const results = $derived(iface.probes.filter((s) => s.enabled && iface.hosts.includes(s.host)))}
+					{const state = $derived(interfaceState(iface.enabled, iface.any_host, iface.hosts.length, results))}
 					<div class="flex items-center justify-between border-t pt-4 gap-2">
 						<div class="min-w-0">
 							<p class="font-medium break-all">{iface.name}</p>

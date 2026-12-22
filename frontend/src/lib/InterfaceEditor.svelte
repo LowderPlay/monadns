@@ -89,7 +89,7 @@
 				</Button>
 			</div>
 			{#each iface.health_check_hosts as host, i}
-				{@const result = statuses.find((s) => s.host === host)}
+				{const result = $derived(statuses.find((s) => s.host === host))}
 				<div class="space-y-2">
 					<div class="flex gap-2 items-center">
 						<Input

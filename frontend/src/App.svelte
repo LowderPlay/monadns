@@ -145,7 +145,7 @@
 				<span class="bg-primary grid place-items-center size-8 rounded-[10px] text-primary-foreground">
 					<Icon />
 				</span>
-				<span class:sr-only={compact}>MonaDNS</span>
+				<span class={{ "sr-only": compact }}>MonaDNS</span>
 				{#await version then release}
 					{#if release}
 						<span
@@ -161,7 +161,7 @@
 				class="flex-1 overflow-y-auto p-3 {compact ? 'divide-y' : 'space-y-7 pt-7'}"
 			>
 				{#each groups as group}
-					<div class="space-y-1" class:py-3={compact}>
+					<div class={["space-y-1", { "py-3": compact }]}>
 						<p class={compact ? "sr-only" : "text-xs font-medium px-3 text-muted-foreground mb-2"}>
 							{group.name}
 						</p>
