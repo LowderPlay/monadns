@@ -281,6 +281,8 @@ for iteration in range(2):
                 break
             except urllib.error.URLError:
                 time.sleep(0.05)
+        with urllib.request.urlopen("http://127.0.0.1:8080/api-docs/openapi.json", timeout=5) as doc:
+            assert api("version") == json.load(doc)["info"]["version"]
         settings = api("config")
         if not iteration:
             settings["interfaces"][0].update(health_check_enabled=False)

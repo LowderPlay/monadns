@@ -221,6 +221,7 @@ export interface Decision {
 }
 
 export const api = {
+	version: () => request<string>("/api/version"),
 	dashboard: () => request<DashboardData>("/api/dashboard"),
 	testRule: (value: string) =>
 		request<Decision | null>("/api/rules/test", { method: "POST", body: JSON.stringify({ value }) }),

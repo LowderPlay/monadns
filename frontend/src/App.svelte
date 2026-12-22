@@ -17,6 +17,7 @@
 	import ExternalLink from "@lucide/svelte/icons/external-link";
 	import ChevronRight from "@lucide/svelte/icons/chevron-right";
 	import Icon from "./assets/Icon.svelte";
+	import { api } from "./lib/api";
 	import { auth } from "./lib/auth_state.svelte";
 	import ConfigTab from "./lib/ConfigTab.svelte";
 	import DomainListsTab from "./lib/DomainListsTab.svelte";
@@ -29,6 +30,7 @@
 	import { Button } from "$lib/components/ui/button";
 	import * as Dialog from "$lib/components/ui/dialog";
 
+	const version = api.version().catch(() => null);
 	const groups = [
 		{
 			name: "Resolver",
@@ -138,6 +140,13 @@
 				<Icon />
 			</span>
 			MonaDNS
+			{#await version then release}
+				{#if release}
+					<span class="text-xs font-medium tracking-normal text-muted-foreground">
+						v{release}
+					</span>
+				{/if}
+			{/await}
 		</div>
 		<nav aria-label="Main" class="space-y-7 p-3 pt-7 flex-1 overflow-y-auto">
 			{#each groups as group}

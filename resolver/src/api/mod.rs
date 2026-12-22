@@ -78,7 +78,7 @@ impl From<anyhow::Error> for ApiError {
 #[derive(OpenApi)]
 #[openapi(
     paths(
-        dashboard, test_rule,
+        version, dashboard, test_rule,
         get_config, patch_config, get_interface_health,
         list_domain_rules, add_domain_rule, remove_domain_rule,
         list_domain_lists, add_domain_list, remove_domain_list, sync_domain_list, reorder_domain_lists,
@@ -147,6 +147,7 @@ async fn auth_middleware(req: Request, next: Next) -> Response {
 
 pub fn create_router(app: Arc<App>) -> Router {
     let (api_routes, openapi) = OpenApiRouter::with_openapi(ApiDoc::openapi())
+        .route("/version", get(version))
         .route("/dashboard", get(dashboard))
         .route("/rules/test", post(test_rule))
         .route("/config", get(get_config).patch(patch_config))
@@ -228,6 +229,12 @@ async fn patch_config(
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
     Ok(Json("Config updated".into()))
+}
+
+/// Release version of the running resolver.
+#[utoipa::path(get, path="/version", responses((status=200, body=String)))]
+async fn version() -> Json<&'static str> {
+    Json(env!("CARGO_PKG_VERSION"))
 }
 
 #[utoipa::path(get, path="/dashboard", responses((status=200, body=Dashboard)))]
