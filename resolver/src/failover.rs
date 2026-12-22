@@ -9,6 +9,7 @@ pub fn dns_egress(
     use crate::config::DnsRoutingMode::*;
     match config.dns_routing_mode {
         System => None,
+        FollowPolicyOrSystem => matched.cloned(),
         FollowPolicy if matched.is_some() => matched.cloned(),
         FollowPolicy | DefaultInterface => Some(resolve_effective_interface(config, None, health)),
     }
@@ -180,7 +181,18 @@ mod tests {
         );
         config.dns_routing_mode = DnsRoutingMode::FollowPolicy;
         assert_eq!(dns_egress(&config, None, &health).unwrap().name, "warp1");
+        assert_eq!(
+            dns_egress(&config, Some(&matched), &health),
+            Some(matched.clone())
+        );
+        config.dns_routing_mode = DnsRoutingMode::FollowPolicyOrSystem;
+        assert!(dns_egress(&config, None, &health).is_none());
         assert_eq!(dns_egress(&config, Some(&matched), &health), Some(matched));
+        let default = resolve_effective_interface(&config, Some("default"), &health);
+        assert_eq!(
+            dns_egress(&config, Some(&default), &health).unwrap().name,
+            "warp1"
+        );
     }
 
     #[test]

@@ -186,9 +186,10 @@ Choose **Upstream DNS routing** in General settings or set the top-level `dns_ro
 
 - `system` keeps the existing shared resolver and lets Linux route queries. This is the default when the setting is omitted. Use it for loopback nameservers.
 - `default_interface` sends all upstream lookups through the effective default interface.
-- `follow_policy` uses the effective interface of the matching domain rule, domain list or GeoSite entry. Unmatched names use the effective default. IP rules cannot select the DNS path before resolution.
+- `follow_policy` uses the effective interface of the matching domain rule, domain list or GeoSite entry. Unmatched names use the effective default.
+- `follow_policy_or_system` follows the same domain policies, including rules set to **Default**, and lets Linux route unmatched queries. Those queries use the configured upstream servers with a separate shared cache and connection pool. Linux routing rules, including IP policies matching the upstream server address, still apply.
 
-Both interface modes apply failover and keep separate caches and connections per interface. Each selected device must reach the configured nameservers. MonaDNS marks and binds UDP, TCP, DoT and DoH sockets to that device. If the path is unavailable, the lookup can return SERVFAIL. The rule tester shows the selected DNS path without making a query. Client-side DNS caches and established connections can outlive a policy change.
+MonaDNS applies failover to interface-bound queries and keeps separate caches and connections per interface. A failed matched lookup never falls back to system routing. Each selected device must reach the configured nameservers. MonaDNS marks and binds UDP, TCP, DoT and DoH sockets to that device. If the path is unavailable, the lookup can return SERVFAIL. The rule tester shows the selected DNS path without making a query. Client-side DNS caches and established connections can outlive a policy change.
 
 #### DNS deadlines and monitoring
 

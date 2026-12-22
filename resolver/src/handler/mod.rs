@@ -1,7 +1,7 @@
 pub mod activity;
 mod runtime;
 mod upstream;
-use crate::config::{DnsRoutingMode, InterfaceConfig};
+use crate::config::InterfaceConfig;
 use crate::domain::{DomainMatcher, Intercept, PolicyId};
 use crate::failover;
 use crate::fake_ip::IpManager;
@@ -50,7 +50,7 @@ impl HandlerState {
         let (pool, route) = {
             let _gate = self.gate.read().await;
             let config = self.config.load();
-            let matched = if config.dns_routing_mode == DnsRoutingMode::FollowPolicy {
+            let matched = if config.dns_routing_mode.follows_policy() {
                 self.domain
                     .preview_domain(name)
                     .await?
@@ -171,9 +171,7 @@ impl FakeIpHandler {
         let config = state.config.load();
         let hit = match &result {
             UpstreamResult::Records(_) => state.domain.should_intercept(&name).await?,
-            UpstreamResult::Negative(_)
-                if config.dns_routing_mode == DnsRoutingMode::FollowPolicy =>
-            {
+            UpstreamResult::Negative(_) if config.dns_routing_mode.follows_policy() => {
                 state.domain.preview_domain(&name).await?
             }
             UpstreamResult::Negative(_) => None,

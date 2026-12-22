@@ -128,18 +128,10 @@ impl App {
                     }
                     if let Some((_, _, prior)) = &last
                         && prior != &desired.2
-                        // Interface-bound resolvers already have independent caches and sockets.
-                        && config.dns_routing_mode == crate::config::DnsRoutingMode::System
+                        && let Err(e) = state.upstream.load().reset_system_route()
                     {
-                        let pool = match ResolverPool::new(&config) {
-                            Ok(pool) => pool,
-                            Err(e) => {
-                                error!("Failed to rebuild DNS resolver, retrying: {e}");
-                                continue;
-                            }
-                        };
-                        state.upstream.store(Arc::new(pool));
-                        metrics::counter!("dns_resolver_resets").increment(1);
+                        error!("Failed to rebuild DNS resolver, retrying: {e}");
+                        continue;
                     }
                     last = Some(desired);
                     gc = tokio::time::Instant::now();

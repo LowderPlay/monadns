@@ -15,9 +15,10 @@ impl ResolverPool {
     pub(crate) fn new(config: &Config) -> anyhow::Result<Self> {
         let settings = Arc::new(config.upstream_resolver.clone());
         let mut slots = HashMap::new();
-        if config.dns_routing_mode == DnsRoutingMode::System {
-            slots.insert(None, ResolverSlot::new(settings, None)?);
-        } else {
+        if config.dns_routing_mode.uses_system_route() {
+            slots.insert(None, ResolverSlot::new(settings.clone(), None)?);
+        }
+        if config.dns_routing_mode != DnsRoutingMode::System {
             for iface in &config.interfaces {
                 let route = Egress {
                     name: iface.name.clone(),
@@ -30,6 +31,17 @@ impl ResolverPool {
             }
         }
         Ok(Self { slots })
+    }
+
+    // Linux may steer unbound upstream connections through a changed IP policy.
+    // Interface-bound connections and their caches remain valid on their own devices.
+    pub(crate) fn reset_system_route(&self) -> anyhow::Result<()> {
+        if let Some(slot) = self.slots.get(&None) {
+            let replacement = ResolverSlot::build(&slot.settings, None)?;
+            slot.resolver.store(Arc::new(replacement));
+            metrics::counter!("dns_resolver_resets").increment(1);
+        }
+        Ok(())
     }
 
     pub(super) async fn lookup(

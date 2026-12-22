@@ -50,6 +50,7 @@ def serve(label):
     addresses = ("192.0.2.1", "2001:db8::1")
     echo = [listener(addr, 4545) for addr in addresses]
     dns = [listener(addr, 5355) for addr in addresses]
+    dns.append(listener("203.0.113.53", 5355))
     tcp = listener(addresses[0], 5355, socket.SOCK_STREAM)
     while True:
         for sock in select.select([*echo, *dns, tcp], [], [])[0]:

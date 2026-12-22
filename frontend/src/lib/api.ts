@@ -31,7 +31,7 @@ export interface InterfaceConfig {
 	failover_interfaces: string[];
 }
 
-export type DnsRoutingMode = "system" | "default_interface" | "follow_policy";
+export type DnsRoutingMode = "system" | "default_interface" | "follow_policy" | "follow_policy_or_system";
 
 export interface Config {
 	interfaces: InterfaceConfig[];

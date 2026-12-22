@@ -361,18 +361,21 @@
 						<option value="system">System routing</option>
 						<option value="default_interface">Default interface</option>
 						<option value="follow_policy">Follow domain policy</option>
+						<option value="follow_policy_or_system">Follow domain policy or use system routing</option>
 					</NativeSelect>
 					<p class="hint">
 						{#if config.dns_routing_mode === "system"}
 							The operating system routes upstream queries. Use this for a local DNS server.
 						{:else}
-							{#if config.dns_routing_mode === "follow_policy"}
-								Queries follow the matching domain rule or list. Unmatched names use the default
-								interface.
-							{:else}
+							{#if config.dns_routing_mode === "default_interface"}
 								All queries use the default interface.
+							{:else}
+								Queries follow the matching domain rule or list, including rules set to Default.
+								Unmatched names use {config.dns_routing_mode === "follow_policy_or_system"
+									? "system routing"
+									: "the default interface"}.
 							{/if}
-							Failover applies. Each selected interface must be able to reach the upstream server.
+							Failover applies to selected interfaces. Each must be able to reach the upstream server.
 						{/if}
 					</p>
 				</div>

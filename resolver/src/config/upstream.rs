@@ -8,6 +8,17 @@ pub enum DnsRoutingMode {
     System,
     DefaultInterface,
     FollowPolicy,
+    FollowPolicyOrSystem,
+}
+
+impl DnsRoutingMode {
+    pub fn follows_policy(self) -> bool {
+        matches!(self, Self::FollowPolicy | Self::FollowPolicyOrSystem)
+    }
+
+    pub fn uses_system_route(self) -> bool {
+        matches!(self, Self::System | Self::FollowPolicyOrSystem)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]

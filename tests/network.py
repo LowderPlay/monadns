@@ -93,6 +93,7 @@ for i in range(2):
     remote("link", "set", "peer", "up")
     remote("addr", "add", f"10.0.{i}.2/24", "dev", "peer")
     remote("addr", "add", "192.0.2.1/32", "dev", "lo")
+    remote("addr", "add", "203.0.113.53/32", "dev", "lo")
     remote("addr", "add", f"fd00:{i}::2/64", "dev", "peer", "nodad")
     remote("addr", "add", "2001:db8::1/128", "dev", "lo", "nodad")
     run(
@@ -428,6 +429,19 @@ for iteration in range(2):
             api("domains", dict(rule, interface="default"))
             dns_path("example.org", "wg1-udp")
             dns_path("truncated.example.org", "wg1-tcp")
+            # Use an upstream outside the IP policies. Linux routes via wg0,
+            # while the configured default for matching rules is wg1.
+            routed_dns("follow_policy_or_system", addr="203.0.113.53:5355")
+            assert api("dashboard")["default_dns_egress"] == "system"
+            assert api("rules/test", {"value": "example.org"})["dns_egress"] == "wg1"
+            dns_path("unmatched.org", "wg0-udp")
+            dns_path("example.org", "wg1-udp")
+            # A cached answer for the same name must stay on its original path.
+            api("domains", dict(rule, interface="default", enabled=False))
+            dns_path("example.org", "wg0-udp")
+            api("domains", dict(rule, interface="wg1", enabled=True))
+            dns_path("example.org", "wg1-udp")
+            api("domains", dict(rule, interface="default", enabled=True))
             routed_dns("follow_policy", addr="[2001:db8::1]:5355")
             dns_path("example.org", "wg1-udp")
             for protocol in ("Tls", "Https"):
@@ -435,7 +449,7 @@ for iteration in range(2):
                 routed_dns("follow_policy", protocol)
                 dns_path("encrypted.example.org", None)
                 assert set(Path("handshakes").read_text().split()) == {"1"}, protocol
-            routed_dns("follow_policy")
+            routed_dns("follow_policy_or_system", addr="203.0.113.53:5355")
             # Losing a route must not leak the flow onto wg0 via the main table.
             pinned = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             flow(pinned, 1)
@@ -468,11 +482,12 @@ for iteration in range(2):
             # Device binding can still reach a directly connected peer. Remove
             # its DNS address so only the wrong device can answer this query.
             peer_ip = ["nsenter", "-t", str(peers[2].pid), "-n", "ip", "addr"]
-            run(*peer_ip, "del", "192.0.2.1/32", "dev", "lo")
+            run(*peer_ip, "del", "203.0.113.53/32", "dev", "lo")
             try:
+                dns_path("reachable.org", "wg0-udp")
                 dns_path("blocked.example.org", None)
             finally:
-                run(*peer_ip, "add", "192.0.2.1/32", "dev", "lo")
+                run(*peer_ip, "add", "203.0.113.53/32", "dev", "lo")
             # Real ICMP probes fail and recover while the UDP service keeps responding.
             health = api("config")
             health["interfaces"][1].update(
