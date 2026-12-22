@@ -14,7 +14,8 @@
 	import Moon from "@lucide/svelte/icons/moon";
 	import LogOut from "@lucide/svelte/icons/log-out";
 	import BookOpen from "@lucide/svelte/icons/book-open";
-	import ExternalLink from "@lucide/svelte/icons/external-link";
+	import { Tooltip } from "bits-ui";
+	import SidebarLink from "./lib/SidebarLink.svelte";
 	import ChevronRight from "@lucide/svelte/icons/chevron-right";
 	import Icon from "./assets/Icon.svelte";
 	import { api } from "./lib/api";
@@ -133,70 +134,70 @@
 	}}
 />
 
-{#snippet navigation()}
-	<div class="flex h-full flex-col bg-sidebar">
-		<div class="flex items-center gap-2.5 h-16 px-5 border-b font-semibold tracking-tight text-xl">
-			<span class="bg-primary grid place-items-center size-8 rounded-[10px] text-primary-foreground">
-				<Icon />
-			</span>
-			MonaDNS
-			{#await version then release}
-				{#if release}
-					<span class="text-xs font-medium tracking-normal text-muted-foreground">
-						v{release}
-					</span>
-				{/if}
-			{/await}
-		</div>
-		<nav aria-label="Main" class="space-y-7 p-3 pt-7 flex-1 overflow-y-auto">
-			{#each groups as group}
-				<div class="space-y-1">
-					<p class="text-xs font-medium px-3 text-muted-foreground mb-2">{group.name}</p>
-					{#each group.links as link}
-						<Button
-							variant="ghost"
-							aria-current={active === link ? "page" : undefined}
-							class="w-full justify-start gap-3 px-3 h-10 text-muted-foreground aria-[current=page]:bg-accent aria-[current=page]:text-primary"
-							href={"#" + link.path}
-							onclick={(event) => followLink(event, link.path)}
+{#snippet navigation(compact = false)}
+	<Tooltip.Provider delayDuration={250}>
+		<div class="flex h-full flex-col bg-sidebar">
+			<div
+				class="flex items-center gap-2.5 h-16 shrink-0 {compact
+					? 'justify-center'
+					: 'px-5'} border-b font-semibold tracking-tight text-xl"
+			>
+				<span class="bg-primary grid place-items-center size-8 rounded-[10px] text-primary-foreground">
+					<Icon />
+				</span>
+				<span class:sr-only={compact}>MonaDNS</span>
+				{#await version then release}
+					{#if release}
+						<span
+							class={compact ? "sr-only" : "text-xs font-medium tracking-normal text-muted-foreground"}
 						>
-							<link.icon class="size-[17px]" />{link.label}
-						</Button>
-					{/each}
-				</div>
-			{/each}
-		</nav>
-		<div class="border-t p-3">
-			<Button
-				variant="ghost"
-				href="/swagger"
-				target="_blank"
-				rel="noreferrer"
-				class="w-full justify-start gap-3 text-muted-foreground h-10"
+							v{release}
+						</span>
+					{/if}
+				{/await}
+			</div>
+			<nav
+				aria-label="Main"
+				class="flex-1 overflow-y-auto p-3 {compact ? 'divide-y' : 'space-y-7 pt-7'}"
 			>
-				<BookOpen />API reference<ExternalLink class="ml-auto size-3.5" />
-			</Button>
-			<Button
-				variant="ghost"
-				href="https://github.com/LowderPlay/monadns"
-				target="_blank"
-				rel="noreferrer"
-				class="w-full justify-start gap-3 text-muted-foreground h-10"
-			>
-				<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-					<path
-						d="M12 .5a12 12 0 0 0-3.8 23.38c.6.1.82-.26.82-.58v-2.24c-3.34.73-4.04-1.42-4.04-1.42-.55-1.39-1.33-1.76-1.33-1.76-1.09-.75.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18a4.63 4.63 0 0 1 1.24 3.22c0 4.61-2.81 5.62-5.49 5.92.43.37.82 1.1.82 2.22v3.31c0 .32.22.69.83.58A12 12 0 0 0 12 .5Z"
-					/>
-				</svg>
-				GitHub<ExternalLink class="ml-auto size-3.5" />
-			</Button>
+				{#each groups as group}
+					<div class="space-y-1" class:py-3={compact}>
+						<p class={compact ? "sr-only" : "text-xs font-medium px-3 text-muted-foreground mb-2"}>
+							{group.name}
+						</p>
+						{#each group.links as link}
+							<SidebarLink
+								{compact}
+								current={active === link}
+								label={link.label}
+								href={"#" + link.path}
+								onclick={(event) => followLink(event, link.path)}
+							>
+								<link.icon class={compact ? "size-[18px]" : "size-[17px]"} />
+							</SidebarLink>
+						{/each}
+					</div>
+				{/each}
+			</nav>
+			<div class="border-t p-3">
+				<SidebarLink {compact} external label="API reference" href="/swagger">
+					<BookOpen />
+				</SidebarLink>
+				<SidebarLink {compact} external label="GitHub" href="https://github.com/LowderPlay/monadns">
+					<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+						<path
+							d="M12 .5a12 12 0 0 0-3.8 23.38c.6.1.82-.26.82-.58v-2.24c-3.34.73-4.04-1.42-4.04-1.42-.55-1.39-1.33-1.76-1.33-1.76-1.09-.75.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18a4.63 4.63 0 0 1 1.24 3.22c0 4.61-2.81 5.62-5.49 5.92.43.37.82 1.1.82 2.22v3.31c0 .32.22.69.83.58A12 12 0 0 0 12 .5Z"
+						/>
+					</svg>
+				</SidebarLink>
+			</div>
 		</div>
-	</div>
+	</Tooltip.Provider>
 {/snippet}
 
-{#if !collapsed}
-	<aside class="hidden md:block fixed inset-y-0 w-56 lg:w-60 border-r">{@render navigation()}</aside>
-{/if}
+<aside class="hidden md:block fixed inset-y-0 border-r {collapsed ? 'w-16' : 'w-56 lg:w-60'}">
+	{@render navigation(collapsed)}
+</aside>
 <Dialog.Root bind:open={drawer}>
 	<Dialog.Content class="left-0 top-0 h-dvh w-64 translate-x-0 translate-y-0 rounded-none p-0 block">
 		<Dialog.Title class="sr-only">Navigation</Dialog.Title><Dialog.Description class="sr-only">
@@ -205,7 +206,7 @@
 		{@render navigation()}
 	</Dialog.Content>
 </Dialog.Root>
-<div class={collapsed ? "" : "md:ml-56 lg:ml-60"}>
+<div class={collapsed ? "md:ml-16" : "md:ml-56 lg:ml-60"}>
 	<header class="flex items-center h-16 gap-2 sm:gap-3 px-4 sm:px-7 border-b">
 		<Button
 			variant="ghost"
