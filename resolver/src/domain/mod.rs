@@ -99,6 +99,7 @@ pub struct Intercept {
 
 #[async_trait]
 pub trait DomainMatcher: Send + Sync {
+    async fn preview_domain(&self, domain: &str) -> anyhow::Result<Option<Intercept>>;
     async fn should_intercept(&self, domain: &str) -> anyhow::Result<Option<Intercept>>;
 }
 

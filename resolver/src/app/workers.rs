@@ -128,10 +128,10 @@ impl App {
                     }
                     if let Some((_, _, prior)) = &last
                         && prior != &desired.2
+                        // Interface-bound resolvers already have independent caches and sockets.
+                        && config.dns_routing_mode == crate::config::DnsRoutingMode::System
                     {
-                        state
-                            .upstream
-                            .store(Arc::new(config.upstream_resolver.build()));
+                        state.upstream.store(Arc::new(ResolverPool::new(&config)));
                         metrics::counter!("dns_resolver_resets").increment(1);
                     }
                     last = Some(desired);

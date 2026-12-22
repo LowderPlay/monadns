@@ -9,6 +9,7 @@ pub struct Dashboard {
     policies: PolicyCounts,
     default_interface: String,
     effective_interface: String,
+    default_dns_egress: String,
     interfaces: Vec<InterfaceSummary>,
 }
 
@@ -29,11 +30,21 @@ pub struct Decision {
     configured: String,
     preferred: String,
     effective: String,
+    dns_egress: Option<String>,
     fwmark: u32,
     table_id: u8,
 }
 
 impl App {
+    fn dns_egress(
+        &self,
+        config: &Config,
+        matched: Option<&crate::config::InterfaceConfig>,
+    ) -> String {
+        failover::dns_egress(config, matched, &self.health_status)
+            .map_or_else(|| "system".to_owned(), |iface| iface.name)
+    }
+
     pub async fn dashboard(&self) -> anyhow::Result<Dashboard> {
         let policies = self.repository.policy_counts().await?;
         let config = self.current_config();
@@ -58,6 +69,7 @@ impl App {
             policies,
             default_interface: config.default_interface.clone(),
             effective_interface: self.effective_interface(None).name,
+            default_dns_egress: self.dns_egress(&config, None),
             interfaces,
         })
     }
@@ -87,6 +99,9 @@ impl App {
             source: self.repository.policy_source(hit.policy_id).await?,
             configured: hit.interface,
             preferred: preferred.name.clone(),
+            dns_egress: ip
+                .is_err()
+                .then(|| self.dns_egress(&config, Some(&effective))),
             effective: effective.name,
             fwmark: effective.fwmark,
             table_id: effective.table_id,

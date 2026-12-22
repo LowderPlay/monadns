@@ -127,17 +127,7 @@ for i in range(2):
             str(p.pid),
             "-n",
             sys.executable,
-            "-c",
-            """import socket,select,sys
-v4=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
-v6=socket.socket(socket.AF_INET6,socket.SOCK_DGRAM)
-v4.bind(('192.0.2.1',4545))
-v6.bind(('2001:db8::1',4545))
-while True:
- for s in select.select([v4,v6],[],[])[0]:
-  data,addr=s.recvfrom(1024)
-  s.sendto((sys.argv[1]+' '+addr[0]).encode(),addr)
-""",
+            str(Path(__file__).with_name("network_peer.py")),
             str(i),
         ]
     )
@@ -243,6 +233,22 @@ def api(path, payload=None, method=None, status=200):
     return json.loads(data)
 
 
+def dns_path(name, expected):
+    result = run("dig", "@127.0.0.1", "-p", "5553", name, "TXT", "+tries=1", "+time=9")
+    if expected is None:
+        assert "status: SERVFAIL" in result, result
+    else:
+        assert f'"{expected}"' in result, result
+
+
+def routed_dns(mode, protocol="Plain", addr="192.0.2.1:5355"):
+    server = dict(protocol=protocol, addr=addr, tls_dns_name="dns.test")
+    api("config", {
+        "dns_routing_mode": mode,
+        "upstream_resolver": dict(type="Custom", nameservers=[server]),
+    }, "PATCH")
+
+
 def query(*args, kind="A"):
     return run(
         "dig",
@@ -296,6 +302,7 @@ for iteration in range(2):
             before = api("dashboard")
             assert before["policies"]["domain_rules"] == 1
             hit = api("rules/test", {"value": "WWW.Example.org."})
+            assert hit["dns_egress"] == "system"
             assert hit["pattern"] == "example.org" and hit["effective"] == "wg0"
             assert api("rules/test", {"value": "192.0.2.9"})["pattern"] == "192.0.2.0/24"
             assert api("rules/test", {"value": "unknown.org"}) is None
@@ -384,6 +391,27 @@ for iteration in range(2):
                     "PATCH",
                 )
             assert query() == "198.18.0.1"
+            # The same upstream IP lives behind both devices. A TXT answer identifies
+            # the actual path without allocating a fake address.
+            api("domains", dict(rule, interface="wg0"))
+            routed_dns("default_interface")
+            assert api("rules/test", {"value": "example.org"})["dns_egress"] == "wg1"
+            dns_path("example.org", "wg1-udp")
+            routed_dns("follow_policy")
+            assert api("rules/test", {"value": "example.org"})["dns_egress"] == "wg0"
+            dns_path("example.org", "wg0-udp")
+            dns_path("unmatched.org", "wg1-udp")
+            api("domains", dict(rule, interface="default"))
+            dns_path("example.org", "wg1-udp")
+            dns_path("truncated.example.org", "wg1-tcp")
+            routed_dns("follow_policy", addr="[2001:db8::1]:5355")
+            dns_path("example.org", "wg1-udp")
+            for protocol in ("Tls", "Https"):
+                Path("handshakes").write_text("")
+                routed_dns("follow_policy", protocol)
+                dns_path("encrypted.example.org", None)
+                assert set(Path("handshakes").read_text().split()) == {"1"}, protocol
+            routed_dns("follow_policy")
             # Losing a route must not leak the flow onto wg0 via the main table.
             pinned = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             flow(pinned, 1)
@@ -413,6 +441,14 @@ for iteration in range(2):
                     "table",
                     "101",
                 )
+            # Device binding can still reach a directly connected peer. Remove
+            # its DNS address so only the wrong device can answer this query.
+            peer_ip = ["nsenter", "-t", str(peers[2].pid), "-n", "ip", "addr"]
+            run(*peer_ip, "del", "192.0.2.1/32", "dev", "lo")
+            try:
+                dns_path("blocked.example.org", None)
+            finally:
+                run(*peer_ip, "add", "192.0.2.1/32", "dev", "lo")
             # Real ICMP probes fail and recover while the UDP service keeps responding.
             health = api("config")
             health["interfaces"][1].update(
@@ -467,10 +503,16 @@ for iteration in range(2):
                 "drop",
             )
             wait_for_mark(1)
+            dns_path("failover.example.org", "wg0-udp")
             flow(socket.socket(socket.AF_INET, socket.SOCK_DGRAM), 0)
             run(*remote_nft, "delete", "table", "ip", "probe")
             wait_for_mark(2)
             flow(socket.socket(socket.AF_INET, socket.SOCK_DGRAM), 1)
+            dns_path("failover.example.org", "wg1-udp")
+            api("config", {
+                "dns_routing_mode": "system",
+                "upstream_resolver": settings["upstream_resolver"],
+            }, "PATCH")
             # Simulate failure after kernel updates, during config persistence.
             os.rename("config", "saved")
             os.mkdir("config")

@@ -1,6 +1,10 @@
 use super::*;
 #[async_trait]
 impl DomainMatcher for SqliteRepository {
+    async fn preview_domain(&self, domain: &str) -> anyhow::Result<Option<Intercept>> {
+        self.match_domain(domain, false).await
+    }
+
     async fn should_intercept(&self, domain: &str) -> anyhow::Result<Option<Intercept>> {
         self.match_domain(domain, true).await
     }

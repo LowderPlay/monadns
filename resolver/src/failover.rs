@@ -1,6 +1,19 @@
 use crate::config::{Config, FailoverMode, InterfaceConfig};
 use crate::health_check::InterfaceHealthRegistry;
 
+pub fn dns_egress(
+    config: &Config,
+    matched: Option<&InterfaceConfig>,
+    health: &InterfaceHealthRegistry,
+) -> Option<InterfaceConfig> {
+    use crate::config::DnsRoutingMode::*;
+    match config.dns_routing_mode {
+        System => None,
+        FollowPolicy if matched.is_some() => matched.cloned(),
+        FollowPolicy | DefaultInterface => Some(resolve_effective_interface(config, None, health)),
+    }
+}
+
 pub fn resolve_effective_interface(
     config: &Config,
     interface_name: Option<&str>,
@@ -151,6 +164,23 @@ mod tests {
             );
         }
         registry
+    }
+
+    #[test]
+    fn dns_modes_use_the_effective_default_or_policy() {
+        use crate::config::DnsRoutingMode;
+        let mut config = config();
+        let health = registry_with(&[("warp1", true), ("warp0", false), ("eth0", true)]);
+        let matched = resolve_effective_interface(&config, Some("eth0"), &health);
+        assert!(dns_egress(&config, Some(&matched), &health).is_none());
+        config.dns_routing_mode = DnsRoutingMode::DefaultInterface;
+        assert_eq!(
+            dns_egress(&config, Some(&matched), &health).unwrap().name,
+            "warp1"
+        );
+        config.dns_routing_mode = DnsRoutingMode::FollowPolicy;
+        assert_eq!(dns_egress(&config, None, &health).unwrap().name, "warp1");
+        assert_eq!(dns_egress(&config, Some(&matched), &health), Some(matched));
     }
 
     #[test]

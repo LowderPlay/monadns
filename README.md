@@ -92,6 +92,7 @@ On upgrade, back up SQLite and the configuration first. The migration preserves 
 
 ```toml
 default_interface = "wg0"
+dns_routing_mode = "system"
 ipv4_subnet = "198.18.0.0/15"
 ipv6_subnet = "fd32:bfcc:fba0:1337::/64"
 export_enabled = false
@@ -169,6 +170,16 @@ Per interface:
 If no fallback candidate is healthy, traffic stays on the originally selected interface. Interfaces with health checks disabled are treated as usable.
 
 Established connections keep their original conntrack mark across policy changes to preserve the source NAT binding. New connections use the current effective interface. When the original path is unavailable, clients may need to reconnect. MonaDNS does not flush host conntrack state.
+
+#### Upstream DNS routing
+
+Choose **Upstream DNS routing** in General settings or set the top-level `dns_routing_mode` in TOML.
+
+- `system` keeps the existing shared resolver and lets Linux route queries. This is the default when the setting is omitted. Use it for loopback nameservers.
+- `default_interface` sends all upstream lookups through the effective default interface.
+- `follow_policy` uses the effective interface of the matching domain rule, domain list or GeoSite entry. Unmatched names use the effective default. IP rules cannot select the DNS path before resolution.
+
+Both interface modes apply failover and keep separate caches and connections per interface. Each selected device must reach the configured nameservers. MonaDNS marks and binds UDP, TCP, DoT and DoH sockets to that device. If the path is unavailable, the lookup can return SERVFAIL. The rule tester shows the selected DNS path without making a query. Client-side DNS caches and established connections can outlive a policy change.
 
 #### DNS deadlines and monitoring
 

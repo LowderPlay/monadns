@@ -10,6 +10,7 @@
 	let value = $state("");
 	let isIp = $derived(value.includes(":") || /^\d+(\.\d+){3}$/.test(value.trim()));
 	let result = $state<Decision | null>();
+	let defaultDns = $state("");
 	let busy = $state(false);
 	let error = $state("");
 
@@ -20,6 +21,7 @@
 		result = undefined;
 		try {
 			const decision = await api.testRule(value.trim());
+			defaultDns = decision === null && !isIp ? (await api.dashboard()).default_dns_egress : "";
 			result = decision;
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
@@ -34,6 +36,7 @@
 				result.configured === "default" ? "Default (" + result.preferred + ")" : result.configured,
 			],
 			["Effective interface", result.effective],
+			...(result.dns_egress ? [["Upstream DNS", result.dns_egress]] : []),
 			["Firewall mark", result.fwmark],
 			["Routing table", result.table_id],
 		];
@@ -115,6 +118,9 @@
 					No active rule or list matches {value.trim()}. {isIp
 						? "Normal system routing applies."
 						: "Resolved addresses may still match IP policies."}
+					{#if defaultDns}Upstream DNS uses {defaultDns === "system"
+							? "system routing"
+							: defaultDns}.{/if}
 				</p>
 			</Card>
 		{/if}

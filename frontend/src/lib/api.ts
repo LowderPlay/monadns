@@ -31,11 +31,14 @@ export interface InterfaceConfig {
 	failover_interfaces: string[];
 }
 
+export type DnsRoutingMode = "system" | "default_interface" | "follow_policy";
+
 export interface Config {
 	interfaces: InterfaceConfig[];
 	default_interface: string;
 	ipv4_subnet: string;
 	ipv6_subnet: string;
+	dns_routing_mode: DnsRoutingMode;
 	upstream_resolver: UpstreamResolverConfig;
 	export_enabled: boolean;
 	health_check_interval_seconds: number;
@@ -50,6 +53,7 @@ export interface PatchConfig {
 	default_interface?: string;
 	ipv4_subnet?: string;
 	ipv6_subnet?: string;
+	dns_routing_mode?: DnsRoutingMode;
 	upstream_resolver?: UpstreamResolverConfig;
 	export_enabled?: boolean;
 	health_check_interval_seconds?: number;
@@ -194,6 +198,7 @@ export interface DashboardData {
 	};
 	default_interface: string;
 	effective_interface: string;
+	default_dns_egress: string;
 	interfaces: {
 		name: string;
 		enabled: boolean;
@@ -210,6 +215,7 @@ export interface Decision {
 	configured: string;
 	preferred: string;
 	effective: string;
+	dns_egress: string | null;
 	fwmark: number;
 	table_id: number;
 }

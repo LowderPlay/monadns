@@ -1,5 +1,7 @@
 pub mod activity;
+mod runtime;
 mod upstream;
+use crate::config::{DnsRoutingMode, InterfaceConfig};
 use crate::domain::{DomainMatcher, Intercept, PolicyId};
 use crate::failover;
 use crate::fake_ip::IpManager;
@@ -11,7 +13,6 @@ use hickory_proto::op::{Header, ResponseCode};
 use hickory_proto::rr::rdata::svcb::{IpHint, SvcParamValue};
 use hickory_proto::rr::rdata::{A, AAAA, HTTPS, SVCB, TXT};
 use hickory_proto::rr::{Name, RData, Record};
-use hickory_resolver::TokioResolver;
 use hickory_server::authority::MessageResponseBuilder;
 use hickory_server::server::{Request, RequestHandler, ResponseHandler, ResponseInfo};
 use log::{debug, error};
@@ -20,6 +21,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use tokio::time::{Duration, Instant, timeout};
+pub(crate) use upstream::ResolverPool;
 use upstream::UpstreamResult;
 
 use crate::config::Config;
@@ -28,12 +30,42 @@ pub struct HandlerState {
     pub config: Arc<ArcSwap<Config>>,
     pub v4: IpManager,
     pub v6: IpManager,
-    pub upstream: Arc<ArcSwap<TokioResolver>>,
-    pub recovery: Mutex<Option<Instant>>,
+    pub upstream: ArcSwap<ResolverPool>,
     pub gate: Arc<tokio::sync::RwLock<()>>,
     pub domain: Arc<dyn DomainMatcher>,
     pub route_controller: Arc<dyn RouteController>,
     pub health_status: InterfaceHealthRegistry,
+}
+
+impl HandlerState {
+    fn effective(&self, config: &Config, hit: &Intercept) -> InterfaceConfig {
+        failover::resolve_effective_interface(config, Some(&hit.interface), &self.health_status)
+    }
+
+    async fn lookup(
+        &self,
+        name: &str,
+        kind: hickory_proto::rr::RecordType,
+    ) -> anyhow::Result<(Arc<ResolverPool>, Option<InterfaceConfig>, UpstreamResult)> {
+        let (pool, route) = {
+            let _gate = self.gate.read().await;
+            let config = self.config.load();
+            let matched = if config.dns_routing_mode == DnsRoutingMode::FollowPolicy {
+                self.domain
+                    .preview_domain(name)
+                    .await?
+                    .map(|hit| self.effective(&config, &hit))
+            } else {
+                None
+            };
+            (
+                self.upstream.load_full(),
+                failover::dns_egress(&config, matched.as_ref(), &self.health_status),
+            )
+        };
+        let result = pool.lookup(route.as_ref(), name, kind).await?;
+        Ok((pool, route, result))
+    }
 }
 
 #[derive(Clone)]
@@ -129,23 +161,31 @@ impl FakeIpHandler {
         };
         let name = query.name().to_string();
         debug!("query: [{}] {}", query.query_type(), name);
-        let lookup = match self.lookup(&name, query.query_type()).await? {
+        let (pool, route, result) = state.lookup(&name, query.query_type()).await?;
+        // Never publish an answer for a different path after an in-flight policy change.
+        let _gate = state.gate.read().await;
+        anyhow::ensure!(
+            Arc::ptr_eq(&pool, &state.upstream.load()),
+            "DNS configuration changed during lookup"
+        );
+        let config = state.config.load();
+        let hit = match &result {
+            UpstreamResult::Records(_) => state.domain.should_intercept(&name).await?,
+            UpstreamResult::Negative(_)
+                if config.dns_routing_mode == DnsRoutingMode::FollowPolicy =>
+            {
+                state.domain.preview_domain(&name).await?
+            }
+            UpstreamResult::Negative(_) => None,
+        };
+        let effective = hit.as_ref().map(|hit| state.effective(&config, hit));
+        let current = failover::dns_egress(&config, effective.as_ref(), &state.health_status);
+        anyhow::ensure!(current == route, "DNS route changed during lookup");
+        let lookup = match result {
             UpstreamResult::Records(lookup) => lookup,
             UpstreamResult::Negative(answer) => return Ok(answer),
         };
-        let _gate = state.gate.read().await;
-        if let Some(Intercept {
-            interface,
-            policy_id,
-        }) = state.domain.should_intercept(&name).await?
-        {
-            let config = state.config.load();
-            let iface_config = failover::resolve_effective_interface(
-                &config,
-                Some(&interface),
-                &state.health_status,
-            );
-
+        if let (Some(Intercept { policy_id, .. }), Some(iface_config)) = (hit, effective) {
             let fwmark = iface_config.fwmark;
             let actual_interface_name = &iface_config.name;
 

@@ -343,6 +343,27 @@
 						</NativeSelect>
 					</div>
 				</div>
+				<div class="field">
+					<label for="dns-routing-mode">Upstream DNS routing</label>
+					<NativeSelect id="dns-routing-mode" bind:value={config.dns_routing_mode}>
+						<option value="system">System routing</option>
+						<option value="default_interface">Default interface</option>
+						<option value="follow_policy">Follow domain policy</option>
+					</NativeSelect>
+					<p class="hint">
+						{#if config.dns_routing_mode === "system"}
+							The operating system routes upstream queries. Use this for a local DNS server.
+						{:else}
+							{#if config.dns_routing_mode === "follow_policy"}
+								Queries follow the matching domain rule or list. Unmatched names use the default
+								interface.
+							{:else}
+								All queries use the default interface.
+							{/if}
+							Failover applies. Each selected interface must be able to reach the upstream server.
+						{/if}
+					</p>
+				</div>
 				{#if config.upstream_resolver.type === "Custom"}
 					<div class="flex items-center justify-between gap-2">
 						<h3 class="font-medium">Nameservers</h3>

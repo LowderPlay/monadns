@@ -1,19 +1,95 @@
+use super::runtime::{Egress, RoutingRuntime};
 use super::*;
+use crate::config::{DnsRoutingMode, InterfaceConfig, UpstreamResolverConfig};
+use hickory_resolver::{Resolver, name_server::GenericConnector};
+use std::collections::HashMap;
+
+type Upstream = Resolver<GenericConnector<RoutingRuntime>>;
+
+pub(crate) struct ResolverPool {
+    slots: HashMap<Option<u32>, ResolverSlot>,
+}
+
+impl ResolverPool {
+    pub(crate) fn new(config: &Config) -> Self {
+        let settings = Arc::new(config.upstream_resolver.clone());
+        let mut slots = HashMap::new();
+        if config.dns_routing_mode == DnsRoutingMode::System {
+            slots.insert(None, ResolverSlot::new(settings, None));
+        } else {
+            for iface in &config.interfaces {
+                let route = Egress {
+                    name: iface.name.clone(),
+                    mark: iface.fwmark,
+                };
+                slots.insert(
+                    Some(iface.fwmark),
+                    ResolverSlot::new(settings.clone(), Some(route)),
+                );
+            }
+        }
+        Self { slots }
+    }
+
+    pub(super) async fn lookup(
+        &self,
+        route: Option<&InterfaceConfig>,
+        name: &str,
+        kind: hickory_proto::rr::RecordType,
+    ) -> anyhow::Result<UpstreamResult> {
+        self.slots
+            .get(&route.map(|i| i.fwmark))
+            .ok_or_else(|| anyhow::anyhow!("No upstream resolver for selected DNS interface"))?
+            .lookup(name, kind)
+            .await
+    }
+}
+
+// Cache, connections and timeout recovery all belong to one physical egress.
+struct ResolverSlot {
+    settings: Arc<UpstreamResolverConfig>,
+    route: Option<Egress>,
+    resolver: ArcSwap<Upstream>,
+    recovery: Mutex<Option<Instant>>,
+}
+
+impl ResolverSlot {
+    fn new(settings: Arc<UpstreamResolverConfig>, route: Option<Egress>) -> Self {
+        let resolver = ArcSwap::from_pointee(Self::build(&settings, route.clone()));
+        Self {
+            settings,
+            route,
+            resolver,
+            recovery: Mutex::default(),
+        }
+    }
+
+    fn build(settings: &UpstreamResolverConfig, egress: Option<Egress>) -> Upstream {
+        let (config, options) = settings.to_resolver_parts();
+        let runtime = RoutingRuntime {
+            egress,
+            ..Default::default()
+        };
+        Resolver::builder_with_config(config, GenericConnector::new(runtime))
+            .with_options(options)
+            .build()
+    }
+}
+
 pub(super) enum UpstreamResult {
     Records(hickory_resolver::lookup::Lookup),
     Negative(Answer),
 }
 
-impl FakeIpHandler {
-    pub(super) async fn lookup(
+impl ResolverSlot {
+    async fn lookup(
         &self,
         name: &str,
         kind: hickory_proto::rr::RecordType,
     ) -> anyhow::Result<UpstreamResult> {
-        let state = self.state.load();
         let mut retry = false;
         loop {
-            let upstream = state.upstream.load_full();
+            let upstream = self.resolver.load_full();
             let start = Instant::now();
             let result = timeout(Duration::from_secs(3), upstream.lookup(name, kind)).await;
             metrics::histogram!("dns_upstream_seconds").record(start.elapsed().as_secs_f64());
@@ -38,13 +114,12 @@ impl FakeIpHandler {
                     if retry {
                         anyhow::bail!("upstream timed out")
                     }
-                    let mut last = state.recovery.lock().await;
-                    if Arc::ptr_eq(&upstream, &state.upstream.load_full())
+                    let mut last = self.recovery.lock().await;
+                    if Arc::ptr_eq(&upstream, &self.resolver.load_full())
                         && last.is_none_or(|t| t.elapsed() >= Duration::from_secs(3))
                     {
-                        let replacement = state.config.load().upstream_resolver.build();
-                        state
-                            .upstream
+                        let replacement = Self::build(&self.settings, self.route.clone());
+                        self.resolver
                             .compare_and_swap(&upstream, Arc::new(replacement));
                         *last = Some(Instant::now());
                         metrics::counter!("dns_resolver_resets").increment(1);
@@ -55,6 +130,8 @@ impl FakeIpHandler {
             }
         }
     }
+}
+impl FakeIpHandler {
     /// Probe a unique name in an operator-selected zone on the same connection pool.
     pub fn start_probe(&self, zone: String) {
         let handler = self.clone();
@@ -65,9 +142,11 @@ impl FakeIpHandler {
                 timer.tick().await;
                 let name = format!("monadns-{}.{zone}.", chrono::Utc::now().timestamp_millis());
                 let start = Instant::now();
-                let result = handler
+                let state = handler.state.load_full();
+                let result = state
                     .lookup(&name, hickory_proto::rr::RecordType::A)
-                    .await;
+                    .await
+                    .map(|(_, _, result)| result);
                 let healthy = matches!(
                     result,
                     Ok(UpstreamResult::Records(_))

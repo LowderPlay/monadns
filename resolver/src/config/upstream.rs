@@ -1,5 +1,15 @@
 use super::*;
-use hickory_resolver::{TokioResolver, name_server::TokioConnectionProvider};
+
+/// Selects the network path to the configured upstream nameservers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DnsRoutingMode {
+    #[default]
+    System,
+    DefaultInterface,
+    FollowPolicy,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub enum ResolverProtocol {
     Plain,
@@ -90,14 +100,5 @@ impl UpstreamResolverConfig {
                 (config, ResolverOpts::default())
             }
         }
-    }
-}
-
-impl UpstreamResolverConfig {
-    pub fn build(&self) -> TokioResolver {
-        let (config, options) = self.to_resolver_parts();
-        TokioResolver::builder_with_config(config, TokioConnectionProvider::default())
-            .with_options(options)
-            .build()
     }
 }

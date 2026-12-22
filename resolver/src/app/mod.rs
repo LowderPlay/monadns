@@ -6,7 +6,7 @@ use crate::config::{Config, PatchConfig};
 use crate::domain::{DomainList, DomainMatcher, IpList, Policy, PolicyId};
 use crate::failover;
 use crate::fake_ip::IpManager;
-use crate::handler::{FakeIpHandler, HandlerState};
+use crate::handler::{FakeIpHandler, HandlerState, ResolverPool};
 use crate::health_check::{
     self, HealthCheckSettings, InterfaceHealthRegistry, InterfaceHealthStatus,
 };
@@ -114,7 +114,7 @@ impl App {
         let route_controller = NetworkManager::new(current_config.interfaces.clone());
         route_controller.init().await?;
 
-        let upstream = current_config.upstream_resolver.build();
+        let upstream = ResolverPool::new(&current_config);
 
         let route_controller_arc: Arc<dyn RouteController> = Arc::new(route_controller);
         let route = route_controller_arc.clone();
@@ -135,8 +135,7 @@ impl App {
                 )
                 .await?,
                 gate: Default::default(),
-                recovery: Default::default(),
-                upstream: Arc::new(ArcSwap::from(Arc::new(upstream))),
+                upstream: ArcSwap::from_pointee(upstream),
                 domain: repository as Arc<dyn DomainMatcher>,
                 route_controller: route_controller_arc,
                 health_status,
@@ -173,7 +172,7 @@ impl App {
             );
         }
         let route = state.route_controller.clone();
-        let upstream = new.upstream_resolver.build();
+        let upstream = ResolverPool::new(&new);
         route.update_interfaces(new.interfaces.clone()).await?;
         if let Err(e) = async {
             Self::sync_all(&new, &self.health_status, &self.repository, route.clone()).await?;
@@ -185,7 +184,6 @@ impl App {
             Self::sync_all(&old, &self.health_status, &self.repository, route).await?;
             return Err(e);
         }
-        let _recovery = state.recovery.lock().await;
         self.config.store(Arc::new(new));
         state.upstream.store(Arc::new(upstream));
         self.restart_health_checks();

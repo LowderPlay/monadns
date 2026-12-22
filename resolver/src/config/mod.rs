@@ -93,6 +93,7 @@ pub struct Config {
     pub ipv4_subnet: Ipv4Net,
     #[schema(value_type = String)]
     pub ipv6_subnet: Ipv6Net,
+    pub dns_routing_mode: DnsRoutingMode,
     pub upstream_resolver: UpstreamResolverConfig,
     pub export_enabled: bool,
     pub health_check_interval_seconds: u64,
@@ -125,6 +126,7 @@ impl Default for Config {
             default_interface: "wg0".to_string(),
             ipv4_subnet: Ipv4Net::from_str("198.18.0.0/15").unwrap(),
             ipv6_subnet: Ipv6Net::from_str("fd32:bfcc:fba0:1337::/64").unwrap(),
+            dns_routing_mode: DnsRoutingMode::System,
             upstream_resolver: UpstreamResolverConfig::Quad9Https,
             export_enabled: false,
             health_check_interval_seconds: 15,
@@ -149,6 +151,7 @@ pub struct PatchConfig {
     pub ipv4_subnet: Option<Ipv4Net>,
     #[schema(value_type = Option<String>)]
     pub ipv6_subnet: Option<Ipv6Net>,
+    pub dns_routing_mode: Option<DnsRoutingMode>,
     pub upstream_resolver: Option<UpstreamResolverConfig>,
     pub export_enabled: Option<bool>,
     pub health_check_interval_seconds: Option<u64>,
@@ -269,6 +272,7 @@ impl Config {
                 .unwrap_or_else(|| self.default_interface.clone()),
             ipv4_subnet: patch.ipv4_subnet.unwrap_or(self.ipv4_subnet),
             ipv6_subnet: patch.ipv6_subnet.unwrap_or(self.ipv6_subnet),
+            dns_routing_mode: patch.dns_routing_mode.unwrap_or(self.dns_routing_mode),
             upstream_resolver: patch
                 .upstream_resolver
                 .unwrap_or_else(|| self.upstream_resolver.clone()),
@@ -317,5 +321,21 @@ impl Config {
                     panic!("No interfaces configured")
                 }
             })
+    }
+}
+
+#[cfg(test)]
+mod routing_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_config_and_partial_updates_preserve_dns_routing() {
+        let legacy: Config = toml::from_str("default_interface = 'wg0'").unwrap();
+        assert_eq!(legacy.dns_routing_mode, DnsRoutingMode::System);
+        let patch = serde_json::from_str(r#"{"dns_routing_mode":"follow_policy"}"#).unwrap();
+        let updated = legacy.patch(patch).patch(PatchConfig::default());
+        let saved = toml::to_string(&updated).unwrap();
+        let restored: Config = toml::from_str(&saved).unwrap();
+        assert_eq!(restored.dns_routing_mode, DnsRoutingMode::FollowPolicy);
     }
 }
