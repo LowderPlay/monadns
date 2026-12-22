@@ -7,7 +7,7 @@ impl SqliteRepository {
 
         // Process explicit rules first so a list cannot replace the same network.
         let rules = self.list_ip_rules().await?;
-        for rule in rules {
+        for rule in rules.into_iter().filter(|r| r.enabled != Some(false)) {
             let Ok(subnet) = subnet_name(&rule.subnet) else {
                 continue;
             };
@@ -67,7 +67,7 @@ impl SqliteRepository {
         let mut seen = std::collections::HashSet::new();
 
         let rules = self.list_rules().await?;
-        for rule in rules {
+        for rule in rules.into_iter().filter(|r| r.enabled != Some(false)) {
             if seen.insert(rule.domain.clone()) {
                 domains.push(rule.domain);
             }

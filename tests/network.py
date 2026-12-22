@@ -293,7 +293,22 @@ for iteration in range(2):
             api("ips", {"subnet": "bogus"}, status=400)
             api("ips", {"subnet": "198.18.0.0/15", "interface": "wg0"})
             api("config", {"export_enabled": True}, "PATCH")
+            before = api("dashboard")
+            assert before["policies"]["domain_rules"] == 1
+            hit = api("rules/test", {"value": "WWW.Example.org."})
+            assert hit["pattern"] == "example.org" and hit["effective"] == "wg0"
+            assert api("rules/test", {"value": "192.0.2.9"})["pattern"] == "192.0.2.0/24"
+            assert api("rules/test", {"value": "unknown.org"}) is None
+            api("rules/test", {"value": "https://invalid"}, status=400)
+            assert api("dashboard")["traffic"]["totals"] == before["traffic"]["totals"]
+            rule = api("domains")[0]
+            api("domains", dict(rule, enabled=False))
+            assert api("rules/test", {"value": "example.org"}) is None
+            assert api("dashboard")["policies"]["domain_rules"] == 0
+            assert query() == "192.0.2.1"
+            api("domains", dict(rule, enabled=True))
             assert query() == "198.18.0.1"
+            assert api("dashboard")["traffic"]["totals"]["intercepted"] >= 1
             assert (
                 run(
                     "dig", "@127.0.0.1", "-p", "5553", "truncated.org", "A", "+short"

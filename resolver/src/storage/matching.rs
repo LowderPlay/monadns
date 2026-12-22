@@ -2,6 +2,16 @@ use super::*;
 #[async_trait]
 impl DomainMatcher for SqliteRepository {
     async fn should_intercept(&self, domain: &str) -> anyhow::Result<Option<Intercept>> {
+        self.match_domain(domain, true).await
+    }
+}
+
+impl SqliteRepository {
+    pub async fn match_domain(
+        &self,
+        domain: &str,
+        record_hit: bool,
+    ) -> anyhow::Result<Option<Intercept>> {
         let domain = domain.trim_end_matches('.').to_ascii_lowercase();
         let check_domains: Vec<_> = suffixes(&domain).collect();
 
@@ -9,7 +19,7 @@ impl DomainMatcher for SqliteRepository {
         let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
             "SELECT rowid AS id, domain, include_subdomains, interface
              FROM domain_rules
-             WHERE domain IN (",
+             WHERE enabled AND domain IN (",
         );
         let mut separated = qb.separated(", ");
         for &suffix in &check_domains {
@@ -26,12 +36,15 @@ impl DomainMatcher for SqliteRepository {
                 let interface: Option<String> = row.get(3);
                 if MatchMode::rule(include_subdomains).matches(&domain, &rule_domain) {
                     let interface = interface.unwrap_or_else(|| "default".to_string());
-                    metrics::counter!("domain_hits",
+                    if record_hit {
+                        metrics::counter!("domain_hits",
                         "subdomain" => (rule_domain != domain).to_string(),
-                        "domain" => rule_domain,
+                        "domain" => rule_domain.clone(),
                         "interface" => interface.to_string())
-                    .increment(1);
+                        .increment(1);
+                    }
                     return Ok(Some(Intercept {
+                        pattern: rule_domain,
                         interface,
                         policy_id: PolicyId::DomainRule(rule_id),
                     }));
@@ -107,13 +120,13 @@ impl DomainMatcher for SqliteRepository {
 
                 if mode.matches(&domain, &hit_domain) {
                     let interface = interface.unwrap_or_else(|| "default".to_string());
-                    if hit_type == -1 {
+                    if record_hit && hit_type == -1 {
                         metrics::counter!("list_hits",
                             "list_id" => list_id.to_string(),
                             "subdomain" => (hit_domain != domain).to_string(),
                             "interface" => interface.to_string())
                         .increment(1);
-                    } else {
+                    } else if record_hit {
                         metrics::counter!("geosite_hits",
                             "list_id" => list_id.to_string(),
                             "category" => category,
@@ -121,6 +134,7 @@ impl DomainMatcher for SqliteRepository {
                         .increment(1);
                     }
                     return Ok(Some(Intercept {
+                        pattern: hit_domain,
                         interface,
                         policy_id: PolicyId::DomainList(list_id),
                     }));
@@ -128,5 +142,37 @@ impl DomainMatcher for SqliteRepository {
             }
         }
         Ok(None)
+    }
+}
+
+impl SqliteRepository {
+    pub async fn match_ip(&self, address: std::net::IpAddr) -> anyhow::Result<Option<Intercept>> {
+        // Use the same canonical networks and precedence as the nftables interval sweep.
+        let winner = self
+            .get_all_subnets()
+            .await?
+            .into_iter()
+            .filter_map(|policy| {
+                let net = policy.subnet.parse::<ipnet::IpNet>().ok()?;
+                net.contains(&address).then_some((policy, net.prefix_len()))
+            })
+            .max_by_key(|(policy, prefix)| (policy.priority, *prefix));
+        Ok(winner.map(|(policy, _)| Intercept {
+            pattern: policy.subnet,
+            interface: policy.interface.unwrap_or_else(|| "default".into()),
+            policy_id: policy.id,
+        }))
+    }
+
+    pub async fn policy_source(&self, policy: PolicyId) -> anyhow::Result<Option<String>> {
+        let sql = match policy {
+            PolicyId::DomainList(_) => "SELECT url FROM domain_lists WHERE id=?",
+            PolicyId::IpList(_) => "SELECT url FROM ip_lists WHERE id=?",
+            _ => return Ok(None),
+        };
+        Ok(sqlx::query_scalar(sql)
+            .bind(policy.raw_id())
+            .fetch_optional(&self.pool)
+            .await?)
     }
 }

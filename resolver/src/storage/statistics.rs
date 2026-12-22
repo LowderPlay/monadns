@@ -58,3 +58,27 @@ impl SqliteRepository {
         Ok(())
     }
 }
+
+#[derive(serde::Serialize, utoipa::ToSchema, FromRow)]
+pub struct PolicyCounts {
+    domain_rules: i64,
+    ip_rules: i64,
+    domain_lists: i64,
+    ip_lists: i64,
+    active_leases: i64,
+}
+
+impl SqliteRepository {
+    pub async fn policy_counts(&self) -> anyhow::Result<PolicyCounts> {
+        Ok(sqlx::query_as(
+            "SELECT
+            (SELECT count(*) FROM domain_rules WHERE enabled) AS domain_rules,
+            (SELECT count(*) FROM ip_rules WHERE enabled) AS ip_rules,
+            (SELECT count(*) FROM domain_lists) AS domain_lists,
+            (SELECT count(*) FROM ip_lists) AS ip_lists,
+            (SELECT count(*) FROM leases WHERE expires > unixepoch()) AS active_leases",
+        )
+        .fetch_one(&self.pool)
+        .await?)
+    }
+}

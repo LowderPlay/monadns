@@ -5,6 +5,8 @@ use utoipa::ToSchema;
 
 #[derive(Debug, Serialize, Deserialize, FromRow, ToSchema)]
 pub struct DomainRule {
+    /// Existing clients may omit this field to keep the current state.
+    pub enabled: Option<bool>,
     pub id: Option<i64>,
     pub domain: String,
     pub include_subdomains: bool,
@@ -24,6 +26,8 @@ pub struct DomainList {
 
 #[derive(Debug, Serialize, Deserialize, FromRow, ToSchema)]
 pub struct IpRule {
+    /// Existing clients may omit this field to keep the current state.
+    pub enabled: Option<bool>,
     pub id: Option<i64>,
     pub subnet: String,
     pub interface: Option<String>,

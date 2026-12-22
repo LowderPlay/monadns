@@ -8,6 +8,7 @@ mod matching;
 mod policies;
 mod rules;
 mod statistics;
+pub use statistics::PolicyCounts;
 #[cfg(test)]
 mod tests;
 use crate::domain::*;

@@ -73,23 +73,27 @@ export function createPolicyManager<T extends { interface?: string | null }>(
 	}
 
 	async function updateInterface(item: T, value: string | null) {
+		if (item.interface !== value)
+			await update(item, { ...item, interface: value }, "interface updated");
+	}
+
+	async function update(item: T, updated: T, message: string) {
 		const key = actions.key(item);
-		if (!key || item.interface === value || saving.has(key)) return;
-		const updated = { ...item, interface: value };
-		view.items = view.items.map(row => actions.key(row) === key ? updated : row);
+		if (!key || saving.has(key)) return;
+
+		view.items = view.items.map((row) => (actions.key(row) === key ? updated : row));
 		saving.add(key);
 		try {
 			await actions.save(updated);
 			view.error = null;
-			toast.success(`${actions.title()} interface updated`);
+			toast.success(`${actions.title()} ${message}`);
 		} catch (error) {
-			view.items = view.items.map(row => actions.key(row) === key
-				? { ...row, interface: item.interface } : row);
-			report(`update ${actions.title().toLowerCase()} interface`, error);
+			view.items = view.items.map((row) => (actions.key(row) === key ? item : row));
+			report(`update ${actions.title().toLowerCase()}`, error);
 		} finally {
 			saving.delete(key);
 		}
 	}
 
-	return { view, saving, loadData, add, remove, updateInterface };
+	return { view, saving, loadData, add, remove, updateInterface, update };
 }

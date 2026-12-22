@@ -92,6 +92,7 @@ impl Display for PolicyId {
 }
 
 pub struct Intercept {
+    pub pattern: String,
     pub interface: String,
     pub policy_id: PolicyId,
 }

@@ -7,17 +7,18 @@ impl SqliteRepository {
         domain: &str,
         include_subdomains: bool,
         interface: Option<String>,
+        enabled: Option<bool>,
     ) -> anyhow::Result<i64> {
         let domain = domain_name(domain)?;
         let (id,): (i64,) = sqlx::query_as(
-            "INSERT INTO domain_rules (domain, include_subdomains, interface) VALUES (?, ?, ?)
+            "INSERT INTO domain_rules (domain, include_subdomains, interface, enabled) VALUES (?, ?, ?, coalesce(?, 1))
              ON CONFLICT(domain) DO UPDATE SET
                 include_subdomains = excluded.include_subdomains,
-                interface = excluded.interface RETURNING id",
+                interface = excluded.interface, enabled = coalesce(?, enabled) RETURNING id",
         )
         .bind(domain)
         .bind(include_subdomains)
-        .bind(interface)
+        .bind(interface).bind(enabled).bind(enabled)
         .fetch_one(&mut *tx)
         .await?;
         Ok(id)
@@ -35,7 +36,7 @@ impl SqliteRepository {
 
     pub async fn list_rules(&self) -> anyhow::Result<Vec<DomainRule>> {
         let rules = sqlx::query_as::<_, DomainRule>(
-            "SELECT rowid AS id, domain, include_subdomains, interface FROM domain_rules",
+            "SELECT rowid AS id, domain, include_subdomains, interface, enabled FROM domain_rules",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -47,15 +48,18 @@ impl SqliteRepository {
         tx: &mut sqlx::SqliteConnection,
         subnet: &str,
         interface: Option<String>,
+        enabled: Option<bool>,
     ) -> anyhow::Result<i64> {
         let subnet = subnet_name(subnet)?;
         let (id,): (i64,) = sqlx::query_as(
-            "INSERT INTO ip_rules (subnet, interface) VALUES (?, ?)
+            "INSERT INTO ip_rules (subnet, interface, enabled) VALUES (?, ?, coalesce(?, 1))
              ON CONFLICT(subnet) DO UPDATE SET
-                interface = excluded.interface RETURNING id",
+                interface = excluded.interface, enabled = coalesce(?, enabled) RETURNING id",
         )
         .bind(subnet)
         .bind(interface)
+        .bind(enabled)
+        .bind(enabled)
         .fetch_one(&mut *tx)
         .await?;
         Ok(id)
@@ -72,10 +76,11 @@ impl SqliteRepository {
     }
 
     pub async fn list_ip_rules(&self) -> anyhow::Result<Vec<IpRule>> {
-        let rules =
-            sqlx::query_as::<_, IpRule>("SELECT rowid AS id, subnet, interface FROM ip_rules")
-                .fetch_all(&self.pool)
-                .await?;
+        let rules = sqlx::query_as::<_, IpRule>(
+            "SELECT rowid AS id, subnet, interface, enabled FROM ip_rules",
+        )
+        .fetch_all(&self.pool)
+        .await?;
         Ok(rules)
     }
 }

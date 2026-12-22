@@ -14,6 +14,7 @@
 	import { createPolicyManager } from "./policyManager.svelte";
 	import { Button } from "$lib/components/ui/button";
 	import { NativeSelect } from "$lib/components/ui/native-select";
+	import GripVertical from "@lucide/svelte/icons/grip-vertical";
 	import ChevronUp from "@lucide/svelte/icons/chevron-up";
 	import ChevronDown from "@lucide/svelte/icons/chevron-down";
 	import RefreshCw from "@lucide/svelte/icons/refresh-cw";
@@ -104,12 +105,33 @@
 		return `list_interface_${itemKey(item).replace(/[^a-zA-Z0-9_-]/g, "_")}`;
 	}
 
-	async function moveItem(index: number, direction: "up" | "down") {
-		if (!reorderEntities || reordering || saving.size) return;
+	let search = $state("");
+	let dragged = $state<number | null>(null);
+	let target = $state<number | null>(null);
+	let canMove = $derived(!!reorderEntities && !search && !view.loading && !reordering && !saving.size);
 
+	function rowAt(event: PointerEvent) {
+		const row = document
+			.elementFromPoint(event.clientX, event.clientY)
+			?.closest<HTMLElement>("[data-order]");
+		return row ? Number(row.dataset.order) : null;
+	}
+
+	function cancelDrag() {
+		dragged = null;
+		target = null;
+	}
+
+	function drop(event: PointerEvent) {
+		const from = dragged;
+		const to = rowAt(event);
+		cancelDrag();
+		if (from !== null && to !== null) void moveItem(from, to);
+	}
+
+	async function moveItem(index: number, targetIndex: number) {
+		if (!reorderEntities || !canMove || index === targetIndex) return;
 		const newItems = [...view.items];
-		const targetIndex = direction === "up" ? index - 1 : index + 1;
-
 		if (targetIndex < 0 || targetIndex >= newItems.length) return;
 
 		const [movedItem] = newItems.splice(index, 1);
@@ -134,7 +156,7 @@
 	}
 
 	let open = $state(false);
-	let search = $state("");
+
 	let filtered = $derived(
 		view.items.filter((row) => row.url.toLowerCase().includes(search.trim().toLowerCase())),
 	);
@@ -145,7 +167,7 @@
 	{addLabel}
 	{emptyMessage}
 	description={reorderEntities
-		? "Lists are matched in order, starting with the first entry."
+		? "Drag lists or use the arrows to change priority. The first match wins."
 		: "Sync GeoSite and GeoIP databases to use their categories in lists."}
 	count={filtered.length}
 	loading={view.loading}
@@ -216,17 +238,51 @@
 	{/snippet}
 	{#snippet rows()}
 		{#each filtered as item, i (item.id)}
-			<Table.Row>
+			<Table.Row
+				data-order={i}
+				class={dragged === i
+					? "opacity-50"
+					: target === i
+						? "bg-accent ring-1 ring-inset ring-primary"
+						: ""}
+			>
 				<Table.Cell>
 					<div class="flex items-center gap-2">
 						{#if reorderEntities && !search}
+							<Button
+								size="icon"
+								variant="ghost"
+								title="Drag to reorder"
+								aria-label="Drag {item.url} to reorder"
+								class="touch-none cursor-grab active:cursor-grabbing text-muted-foreground"
+								disabled={!canMove || view.items.length < 2}
+								onpointerdown={(e) => {
+									if (e.button !== 0 || !e.isPrimary) return;
+									e.currentTarget.setPointerCapture(e.pointerId);
+									dragged = i;
+								}}
+								onpointermove={(e) => {
+									if (dragged !== i || !e.isPrimary) return;
+									target = rowAt(e);
+									if (e.clientY < 48 || e.clientY > window.innerHeight - 48)
+										window.scrollBy(0, e.clientY < 48 ? -18 : 18);
+								}}
+								onpointerup={drop}
+								onlostpointercapture={cancelDrag}
+								onpointercancel={cancelDrag}
+								onkeydown={(e) => {
+									if (e.key === "Escape") cancelDrag();
+								}}
+							>
+								<GripVertical />
+							</Button>
 							<div class="flex flex-col">
 								<Button
 									size="icon-xs"
 									variant="ghost"
 									aria-label="Move up"
 									disabled={!i || reordering || !!saving.size}
-									onclick={() => moveItem(i, "up")}
+									onclick={() => moveItem(i, i - 1)}
 								>
 									<ChevronUp />
 								</Button>
@@ -235,7 +291,7 @@
 									variant="ghost"
 									aria-label="Move down"
 									disabled={i === view.items.length - 1 || reordering || !!saving.size}
-									onclick={() => moveItem(i, "down")}
+									onclick={() => moveItem(i, i + 1)}
 								>
 									<ChevronDown />
 								</Button>

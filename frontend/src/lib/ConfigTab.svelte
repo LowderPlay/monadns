@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { interfaceState } from "./interfaceState";
 	import { onMount } from "svelte";
 	import Activity from "@lucide/svelte/icons/activity";
 	import ArrowRight from "@lucide/svelte/icons/arrow-right";
@@ -201,16 +202,6 @@
 			iface.failover_interfaces = iface.failover_interfaces.map(replace);
 	}
 
-	function health(iface: InterfaceConfig, results: InterfaceHealthStatus[]) {
-		if (!iface.health_check_enabled) return "Off";
-		if (healthError) return "Unavailable";
-		if (!results.length) return "Pending";
-		const ok = iface.health_check_any_host
-			? results.some((s) => s.healthy)
-			: results.length === iface.health_check_hosts.length && results.every((s) => s.healthy);
-		return ok ? "Healthy" : "Unhealthy";
-	}
-
 	function handleResolverChange(e: Event) {
 		const type = (e.target as HTMLSelectElement).value as UpstreamResolverConfig["type"];
 		if (config) {
@@ -257,7 +248,13 @@
 				{@const statuses = interfaceHealth.filter(
 					(s) => s.interface === iface.name && s.enabled && iface.health_check_hosts.includes(s.host),
 				)}
-				{@const status = health(iface, statuses)}
+				{@const status = interfaceState(
+					iface.health_check_enabled,
+					iface.health_check_any_host,
+					iface.health_check_hosts.length,
+					statuses,
+					!!healthError,
+				)}
 				<div class="border-t flex items-center px-5">
 					<button
 						class="min-w-0 flex-1 flex gap-2 sm:gap-3 items-center py-4 text-left"

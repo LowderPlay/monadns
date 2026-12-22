@@ -1,4 +1,8 @@
 <script lang="ts">
+	import Dashboard from "./lib/Dashboard.svelte";
+	import RuleTester from "./lib/RuleTester.svelte";
+	import LayoutDashboard from "@lucide/svelte/icons/layout-dashboard";
+	import ScanSearch from "@lucide/svelte/icons/scan-search";
 	import Settings2 from "@lucide/svelte/icons/settings-2";
 	import Globe from "@lucide/svelte/icons/globe";
 	import Network from "@lucide/svelte/icons/network";
@@ -26,12 +30,19 @@
 	import * as Dialog from "$lib/components/ui/dialog";
 
 	const groups = [
-		{ name: "Resolver", links: [{ label: "Settings", icon: Settings2, page: ConfigTab }] },
+		{
+			name: "Resolver",
+			links: [
+				{ label: "Dashboard", icon: LayoutDashboard, page: Dashboard },
+				{ label: "Settings", icon: Settings2, page: ConfigTab },
+			],
+		},
 		{
 			name: "Routing rules",
 			links: [
 				{ label: "Domain rules", icon: Globe, page: DomainsTab },
 				{ label: "IP rules", icon: Network, page: IpRulesTab },
+				{ label: "Rule tester", icon: ScanSearch, page: RuleTester },
 			],
 		},
 		{

@@ -24,13 +24,14 @@ impl SqliteRepository {
                         &rule.domain,
                         rule.include_subdomains,
                         rule.interface,
+                        rule.enabled,
                     )
                     .await?;
                 (PolicyId::DomainRule(id), false)
             }
             Policy::IpRule(rule) => {
                 let id = self
-                    .add_ip_rule(&mut tx, &rule.subnet, rule.interface)
+                    .add_ip_rule(&mut tx, &rule.subnet, rule.interface, rule.enabled)
                     .await?;
                 (PolicyId::IpRule(id), false)
             }

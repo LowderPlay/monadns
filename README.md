@@ -204,6 +204,17 @@ MonaDNS supports the widely used `geosite.dat` and `geoip.dat` binary formats fo
 
 Feed downloads must return HTTP 200 within 60 seconds, contain valid entries and fit within 64 MiB. Text feeds use one ASCII domain (including punycode) or IP/CIDR per line. Blank lines and lines beginning with `#` are ignored. Manual sync waits for completion. An initial download error leaves the source configured for retry. A failed refresh retains the last valid data. Changing the source URL clears its previous entries.
 
+## Dashboard and policy controls
+
+The dashboard refreshes every five seconds while visible. Traffic totals and average DNS resolution time cover the current resolver process. The chart keeps ten minutes of ten-second aggregates in memory without recording query names or client addresses. Failures count SERVFAIL responses. These metrics work with the Prometheus exporter disabled.
+
+- Use the **Enabled** switch on individual domain and IP rules to pause matching without deleting the rule. Existing rules remain enabled after migration. Disabled rules are skipped in exports and matching, so another rule or list can still match.
+- Drag domain or IP lists by the grip, or use the up and down buttons. Clear the search filter to reorder. Earlier lists have priority.
+- Enter a domain, IPv4 address or IPv6 address in **Rule tester** to preview a policy, matching pattern, source and effective route. The tester evaluates domain and subnet policies separately, without sending DNS queries or changing hit counters. It does not inspect existing fake-IP leases or conntrack state.
+- IP routing updates may take a few seconds. Existing connections keep their original marks and cached DNS answers can outlive a policy change.
+
+The management API exposes the dashboard at `GET /api/dashboard` and accepts a JSON body such as `{"value":"example.org"}` at `POST /api/rules/test`. A successful test returns a decision or JSON `null` for no match. Rule writes accept an optional boolean `enabled`. Omitting it preserves the state on updates and enables new rules.
+
 ## API & Documentation
 
 When running, the application exposes a Swagger UI for exploring and testing the REST API. You can access it by navigating to:

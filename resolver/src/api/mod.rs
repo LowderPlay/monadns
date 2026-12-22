@@ -1,3 +1,4 @@
+use crate::app::{Dashboard, Decision};
 mod domains;
 mod exports;
 mod geo;
@@ -77,6 +78,7 @@ impl From<anyhow::Error> for ApiError {
 #[derive(OpenApi)]
 #[openapi(
     paths(
+        dashboard, test_rule,
         get_config, patch_config, get_interface_health,
         list_domain_rules, add_domain_rule, remove_domain_rule,
         list_domain_lists, add_domain_list, remove_domain_list, sync_domain_list, reorder_domain_lists,
@@ -145,6 +147,8 @@ async fn auth_middleware(req: Request, next: Next) -> Response {
 
 pub fn create_router(app: Arc<App>) -> Router {
     let (api_routes, openapi) = OpenApiRouter::with_openapi(ApiDoc::openapi())
+        .route("/dashboard", get(dashboard))
+        .route("/rules/test", post(test_rule))
         .route("/config", get(get_config).patch(patch_config))
         .route("/health/interfaces", get(get_interface_health))
         .route("/domains", get(list_domain_rules).post(add_domain_rule))
@@ -224,4 +228,23 @@ async fn patch_config(
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
     Ok(Json("Config updated".into()))
+}
+
+#[utoipa::path(get, path="/dashboard", responses((status=200, body=Dashboard)))]
+async fn dashboard(State(app): State<Arc<App>>) -> Result<Json<Dashboard>, ApiError> {
+    Ok(Json(app.dashboard().await?))
+}
+
+#[derive(serde::Deserialize, ToSchema)]
+struct TestInput {
+    value: String,
+}
+
+/// Evaluate a domain or IP against current policies without resolving it.
+#[utoipa::path(post, path="/rules/test", request_body=TestInput, responses((status=200, body=Option<Decision>)))]
+async fn test_rule(
+    State(app): State<Arc<App>>,
+    Json(input): Json<TestInput>,
+) -> Result<Json<Option<Decision>>, ApiError> {
+    Ok(Json(app.test_rule(&input.value).await?))
 }

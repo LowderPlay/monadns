@@ -1,7 +1,8 @@
 <script
 	lang="ts"
-	generics="K extends string, T extends Record<K, string> & { interface: string | null; }"
+	generics="K extends string, T extends Record<K, string> & { interface: string | null; enabled?: boolean; }"
 >
+	import { Switch } from "$lib/components/ui/switch";
 	import { Input } from "$lib/components/ui/input";
 	import * as Table from "$lib/components/ui/table";
 	import PolicyPage from "./PolicyPage.svelte";
@@ -44,7 +45,7 @@
 
 	let newEntity = $state<T>(untrack(() => ({ ...initialNewEntity })));
 
-	const { view, saving, loadData, add, remove, updateInterface } = createPolicyManager<T>({
+	const { view, saving, loadData, add, remove, updateInterface, update } = createPolicyManager<T>({
 		title: () => title,
 		key: itemKey,
 		fetch: () => fetchData(),
@@ -111,14 +112,27 @@
 		{@render extraFields?.({ entity: newEntity })}
 	{/snippet}
 	{#snippet headers()}
-		<Table.Head>{idLabel}</Table.Head><Table.Head>Interface</Table.Head>
+		<Table.Head>Enabled</Table.Head><Table.Head>{idLabel}</Table.Head><Table.Head>Interface</Table.Head>
 		{@render extraHeaders?.()}
 		<Table.Head class="text-right">Actions</Table.Head>
 	{/snippet}
 	{#snippet rows()}
 		{#each filtered as item (itemKey(item))}
 			<Table.Row>
-				<Table.Cell class="font-mono">{itemKey(item)}</Table.Cell>
+				<Table.Cell>
+					<Switch
+						aria-label="Enable {itemKey(item)}"
+						checked={item.enabled ?? true}
+						disabled={saving.has(itemKey(item))}
+						onCheckedChange={(enabled) =>
+							update(item, { ...item, enabled }, enabled ? "enabled" : "disabled")}
+					/>
+				</Table.Cell>
+				<Table.Cell
+					class="font-mono {item.enabled === false ? 'text-muted-foreground line-through' : ''}"
+				>
+					{itemKey(item)}
+				</Table.Cell>
 				<Table.Cell>
 					<InterfaceSelect
 						config={view.config}

@@ -60,6 +60,7 @@ export interface PatchConfig {
 }
 
 export interface DomainRule {
+	enabled?: boolean;
 	id?: number;
 	domain: string;
 	include_subdomains: boolean;
@@ -77,6 +78,7 @@ export interface DomainList {
 }
 
 export interface IpRule {
+	enabled?: boolean;
 	id?: number;
 	subnet: string;
 	interface: string | null;
@@ -170,15 +172,59 @@ function orderedList<T>(path: string) {
 	};
 }
 
+export interface Sample {
+	queries: number;
+	intercepted: number;
+	failures: number;
+}
+export interface DashboardData {
+	traffic: {
+		totals: Sample;
+		average_ms: number | null;
+		uptime_seconds: number;
+		bucket_seconds: number;
+		history: Sample[];
+	};
+	policies: {
+		domain_rules: number;
+		ip_rules: number;
+		domain_lists: number;
+		ip_lists: number;
+		active_leases: number;
+	};
+	default_interface: string;
+	effective_interface: string;
+	interfaces: {
+		name: string;
+		enabled: boolean;
+		any_host: boolean;
+		hosts: string[];
+		probes: InterfaceHealthStatus[];
+	}[];
+}
+
+export interface Decision {
+	policy: string;
+	pattern: string;
+	source: string | null;
+	configured: string;
+	preferred: string;
+	effective: string;
+	fwmark: number;
+	table_id: number;
+}
+
 export const api = {
+	dashboard: () => request<DashboardData>("/api/dashboard"),
+	testRule: (value: string) =>
+		request<Decision | null>("/api/rules/test", { method: "POST", body: JSON.stringify({ value }) }),
 	getConfig: () => request<Config>("/api/config"),
 	patchConfig: (patch: PatchConfig) =>
 		request<string>("/api/config", {
 			method: "PATCH",
 			body: JSON.stringify(patch),
 		}),
-	getInterfaceHealth: () =>
-		request<InterfaceHealthStatus[]>("/api/health/interfaces"),
+	getInterfaceHealth: () => request<InterfaceHealthStatus[]>("/api/health/interfaces"),
 
 	domains: resource<DomainRule, string>("/api/domains"),
 	ips: resource<IpRule, string>("/api/ips"),

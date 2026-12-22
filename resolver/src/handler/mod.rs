@@ -1,3 +1,4 @@
+pub mod activity;
 mod upstream;
 use crate::domain::{DomainMatcher, Intercept, PolicyId};
 use crate::failover;
@@ -37,12 +38,14 @@ pub struct HandlerState {
 
 #[derive(Clone)]
 pub struct FakeIpHandler {
+    pub activity: Arc<activity::Activity>,
     pub state: Arc<ArcSwap<HandlerState>>,
 }
 
 impl FakeIpHandler {
     pub fn new(state: HandlerState) -> Self {
         Self {
+            activity: Default::default(),
             state: Arc::new(ArcSwap::from(Arc::new(state))),
         }
     }
@@ -225,6 +228,7 @@ impl RequestHandler for FakeIpHandler {
         request: &Request,
         mut response_handle: R,
     ) -> ResponseInfo {
+        let start = Instant::now();
         let mut header = Header::response_from_request(request.header());
         header.set_recursion_available(true);
         let result = timeout(Duration::from_secs(8), self.answer(request))
@@ -240,6 +244,11 @@ impl RequestHandler for FakeIpHandler {
             error!("DNS resolution failed: {e}");
             Answer::empty(ResponseCode::ServFail)
         });
+        self.activity.record(
+            start.elapsed(),
+            !additional.is_empty(),
+            code == ResponseCode::ServFail,
+        );
         header.set_response_code(code);
         let kind = request
             .queries()

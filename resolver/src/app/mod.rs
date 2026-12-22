@@ -1,3 +1,5 @@
+mod inspection;
+pub use inspection::{Dashboard, Decision};
 mod policies;
 mod workers;
 use crate::config::{Config, PatchConfig};

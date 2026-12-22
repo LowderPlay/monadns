@@ -22,7 +22,9 @@ fn list(url: &str) -> DomainList {
 async fn stable_ids_and_case_insensitive_rules() -> anyhow::Result<()> {
     let db = database().await;
     let mut tx = db.pool.begin().await?;
-    let id = db.add_rule(&mut tx, "Example.ORG.", true, None).await?;
+    let id = db
+        .add_rule(&mut tx, "Example.ORG.", true, None, None)
+        .await?;
     tx.commit().await?;
     assert_eq!(
         db.should_intercept("Sub.example.org.")
@@ -33,9 +35,15 @@ async fn stable_ids_and_case_insensitive_rules() -> anyhow::Result<()> {
     );
     db.remove_rule("EXAMPLE.ORG").await?;
     let mut tx = db.pool.begin().await?;
-    assert_ne!(db.add_rule(&mut tx, "other.org", false, None).await?, id);
-    let a = db.add_ip_rule(&mut tx, "192.0.2.3/24", None).await?;
-    assert_eq!(a, db.add_ip_rule(&mut tx, "192.0.2.0/24", None).await?);
+    assert_ne!(
+        db.add_rule(&mut tx, "other.org", false, None, None).await?,
+        id
+    );
+    let a = db.add_ip_rule(&mut tx, "192.0.2.3/24", None, None).await?;
+    assert_eq!(
+        a,
+        db.add_ip_rule(&mut tx, "192.0.2.0/24", None, None).await?
+    );
     tx.commit().await?;
     assert_eq!(db.list_ip_rules().await?.len(), 1);
     db.pool.close().await;
@@ -176,5 +184,100 @@ async fn dropping_a_staged_policy_rolls_back_the_write() -> anyhow::Result<()> {
         .await?;
     drop(pending);
     assert!(db.lists::<DomainList>().await?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn disabled_rules_preserve_identity_and_allow_fallback() -> anyhow::Result<()> {
+    let db = database().await;
+    let mut tx = db.pool.begin().await?;
+    let list_id = db
+        .save_list(&mut tx, list("https://example.org/feed"))
+        .await?
+        .0;
+    sqlx::query("INSERT INTO list_domains(domain,list_id) VALUES ('example.org',?)")
+        .bind(list_id)
+        .execute(&mut *tx)
+        .await?;
+    let rule_id = db
+        .add_rule(&mut tx, "example.org", true, None, None)
+        .await?;
+    db.add_rule(&mut tx, "off.example", true, None, Some(false))
+        .await?;
+    tx.commit().await?;
+    let query = "api.example.org";
+    assert_eq!(
+        db.match_domain(query, false).await?.unwrap().policy_id,
+        PolicyId::DomainRule(rule_id)
+    );
+    let mut tx = db.pool.begin().await?;
+    db.add_rule(&mut tx, "example.org", true, None, Some(false))
+        .await?;
+    db.add_rule(&mut tx, "example.org", true, None, None)
+        .await?;
+    tx.commit().await?;
+    assert_eq!(
+        db.should_intercept(query).await?.unwrap().policy_id,
+        PolicyId::DomainList(list_id)
+    );
+    assert_eq!(db.get_all_domains().await?, ["example.org"]);
+    assert!(
+        db.list_rules()
+            .await?
+            .iter()
+            .all(|rule| rule.enabled == Some(false))
+    );
+    let mut tx = db.pool.begin().await?;
+    assert_eq!(
+        db.add_rule(&mut tx, "example.org", true, None, Some(true))
+            .await?,
+        rule_id
+    );
+    tx.commit().await?;
+    assert_eq!(
+        db.should_intercept(query).await?.unwrap().policy_id,
+        PolicyId::DomainRule(rule_id)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn tester_follows_ip_precedence_and_feed_order() -> anyhow::Result<()> {
+    let db = database().await;
+    let mut tx = db.pool.begin().await?;
+    let ip = "192.0.2.1".parse()?;
+    let broad = db.add_ip_rule(&mut tx, "192.0.0.0/16", None, None).await?;
+    let narrow = db.add_ip_rule(&mut tx, "192.0.2.0/24", None, None).await?;
+    db.add_ip_rule(&mut tx, "2001:db8::/32", None, None).await?;
+    sqlx::query("INSERT INTO ip_lists (id,url,update_interval_seconds,priority) VALUES (1,'https://example.org/a',60,0),(2,'https://example.org/b',60,-1)").execute(&mut *tx).await?;
+    sqlx::query(
+        "INSERT INTO list_ips(subnet,list_id) VALUES ('192.0.2.0/25',1),('192.0.2.1/32',2)",
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    assert_eq!(
+        db.match_ip(ip).await?.unwrap().policy_id,
+        PolicyId::IpRule(narrow)
+    );
+    assert_eq!(
+        db.match_ip("2001:db8::1".parse()?).await?.unwrap().pattern,
+        "2001:db8::/32"
+    );
+    for (subnet, expected) in [
+        ("192.0.2.0/24", PolicyId::IpRule(broad)),
+        ("192.0.0.0/16", PolicyId::IpList(1)),
+    ] {
+        let mut tx = db.pool.begin().await?;
+        db.add_ip_rule(&mut tx, subnet, None, Some(false)).await?;
+        tx.commit().await?;
+        assert_eq!(db.match_ip(ip).await?.unwrap().policy_id, expected);
+    }
+    db.reorder_lists::<IpList>(vec![2, 1]).await?;
+    assert_eq!(
+        db.match_ip(ip).await?.unwrap().policy_id,
+        PolicyId::IpList(2)
+    );
+    assert!(db.match_ip("203.0.113.1".parse()?).await?.is_none());
     Ok(())
 }
