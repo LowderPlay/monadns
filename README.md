@@ -1,4 +1,4 @@
-# <img src="frontend/public/icon.svg" alt="MonaDNS Logo" align="center" height="48"> MonaDNS
+# <img src="frontend/public/icon.svg" alt="" align="absmiddle" width="48" height="48"> MonaDNS
 
 MonaDNS routes traffic by domain or IP subnet on Linux routers and gateways. For example, you can send traffic for `media.example.net` through a WireGuard tunnel, use a second tunnel if the first goes down, and leave other traffic on the normal route.
 
