@@ -249,6 +249,16 @@ def routed_dns(mode, protocol="Plain", addr="192.0.2.1:5355"):
     }, "PATCH")
 
 
+def subnet_map_handles():
+    objects = json.loads(run("nft", "-ja", "list", "maps", "inet"))["nftables"]
+    return {
+        m["name"]: m["handle"]
+        for obj in objects
+        if (m := obj.get("map")) and m["table"] == "monadns_steering"
+        and m["name"].startswith("subnet_to_policy_")
+    }
+
+
 def query(*args, kind="A"):
     return run(
         "dig",
@@ -297,10 +307,22 @@ for iteration in range(2):
             api("config", settings, "PATCH")
             api("config", {"interfaces": []}, "PATCH", 400)
             api("domains", {"domain": "Example.ORG", "include_subdomains": True})
+            # Reusing a live interval map can misroute unrelated packets during
+            # reload. Check kernel object identity without racing the update.
+            previous = subnet_map_handles()
+            assert set(previous) == {"subnet_to_policy_v4", "subnet_to_policy_v6"}
             api("ips", {"subnet": "192.0.2.1/24"})
+            api("ips", {"subnet": "2001:db8:1234::/48"})
             api("ips", {"subnet": "bogus"}, status=400)
             api("ips", {"subnet": "198.18.0.0/15", "interface": "wg0"})
             api("config", {"export_enabled": True}, "PATCH")
+            current = subnet_map_handles()
+            assert all(current[name] != handle for name, handle in previous.items())
+            for family, address in [(4, "192.0.2.0/24"), (6, "2001:db8:1234::/48")]:
+                assert address in run(
+                    "nft", "list", "map", "inet", "monadns_steering",
+                    f"subnet_to_policy_v{family}",
+                )
             before = api("dashboard")
             assert before["policies"]["domain_rules"] == 1
             hit = api("rules/test", {"value": "WWW.Example.org."})

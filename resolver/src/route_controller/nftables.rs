@@ -175,14 +175,11 @@ impl NetworkManager {
                     s,
                     "add map {TABLE} fake_to_policy_v{v} {{ type {addr} : mark; }}"
                 )?;
-                writeln!(
-                    s,
-                    "add map {TABLE} subnet_to_policy_v{v} {{ type {addr} : mark; flags interval; }}"
-                )?;
             }
             for name in ["fakeip", "subnet"] {
                 writeln!(s, "add counter {TABLE} cnt_steering_{name}")?;
             }
+            Self::append_policy_lookup(&mut s, true)?;
         }
         for (chain, kind, hook, prio) in [
             ("mangle_prerouting", "filter", "prerouting", -150),
@@ -247,14 +244,8 @@ impl NetworkManager {
                     i.fwmark
                 )?;
             }
-            for (v, ip) in [(4, "ip"), (6, "ip6")] {
-                for (map, counter) in [("fake", "fakeip"), ("subnet", "subnet")] {
-                    writeln!(
-                        s,
-                        "{rule} meta mark 0 {ip} daddr @{}_to_policy_v{v} counter name cnt_steering_{counter} meta mark set {ip} daddr map @{}_to_policy_v{v} meta mark set meta mark map @policy_to_mark ct mark set meta mark",
-                        map, map
-                    )?;
-                }
+            writeln!(s, "{rule} meta mark 0 jump lookup_policy")?;
+            for v in [4, 6] {
                 for i in interfaces {
                     writeln!(
                         s,
@@ -297,6 +288,36 @@ impl NetworkManager {
         }
         Ok(s)
     }
+
+    // Rebuilding a live interval map in place can transiently match addresses
+    // outside its ranges. Even one false hit persists through ct mark restore.
+    // Replace both maps and their only references in the same nft transaction.
+    fn append_policy_lookup(s: &mut String, init: bool) -> anyhow::Result<()> {
+        if init {
+            writeln!(s, "add chain {TABLE} lookup_policy")?;
+        } else {
+            writeln!(s, "flush chain {TABLE} lookup_policy")?;
+        }
+        for (v, addr) in [(4, "ipv4_addr"), (6, "ipv6_addr")] {
+            if !init {
+                writeln!(s, "delete map {TABLE} subnet_to_policy_v{v}")?;
+            }
+            writeln!(
+                s,
+                "add map {TABLE} subnet_to_policy_v{v} {{ type {addr} : mark; flags interval; }}"
+            )?;
+        }
+        for (v, ip) in [(4, "ip"), (6, "ip6")] {
+            for (map, counter) in [("fake", "fakeip"), ("subnet", "subnet")] {
+                writeln!(
+                    s,
+                    "add rule {TABLE} lookup_policy meta mark 0 {ip} daddr @{map}_to_policy_v{v} counter name cnt_steering_{counter} meta mark set {ip} daddr map @{map}_to_policy_v{v} meta mark set meta mark map @policy_to_mark ct mark set meta mark"
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     fn append_marks(&self, s: &mut String, marks: &HashMap<u32, u32>) -> anyhow::Result<()> {
         let current = self.policy_marks.read().unwrap();
         for (&key, &mark) in marks {
@@ -464,11 +485,11 @@ impl RouteController for NetworkManager {
                 }
             }
             let mut s = String::new();
+            Self::append_policy_lookup(&mut s, false)?;
             for (v, entries) in [
                 (4, resolve_subnets::<u32>(v4)),
                 (6, resolve_subnets::<u128>(v6)),
             ] {
-                writeln!(s, "flush map {TABLE} subnet_to_policy_v{v}")?;
                 for chunk in entries.chunks(1000) {
                     let values = chunk
                         .iter()
