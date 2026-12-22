@@ -1,13 +1,140 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/inter/index.css";
 
-:root {
-	background-color: #0a0a0a;
-	color: #e5e5e5;
-	font-family: ui-sans-serif, system-ui, sans-serif;
+@custom-variant dark (&:where(.dark, .dark *));
+/* Bits UI exposes state and orientation as attribute values. */
+@custom-variant data-horizontal (&[data-orientation="horizontal"]);
+@custom-variant data-vertical (&[data-orientation="vertical"]);
+@custom-variant data-active (&[data-state="active"]);
+@custom-variant data-checked (&[data-state="checked"]);
+@custom-variant data-unchecked (&[data-state="unchecked"]);
+@custom-variant data-open (&[data-state="open"]);
+@custom-variant data-closed (&[data-state="closed"]);
+
+@theme inline {
+	--font-sans: "Inter Variable", system-ui, sans-serif;
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--foreground);
+	--color-popover: var(--card);
+	--color-popover-foreground: var(--foreground);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-fg);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-fg);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--primary);
+	--color-secondary: var(--muted);
+	--color-secondary-foreground: var(--foreground);
+	--color-destructive: var(--destructive);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--primary);
+	--color-sidebar: var(--sidebar);
 }
 
-input,
-select,
-button {
-	@apply rounded-none shadow-none;
+:root {
+	--background: #fafafa;
+	--foreground: #18181b;
+	--sidebar: #f5f5f7;
+	--card: white;
+	--primary: #6544ce;
+	--primary-fg: white;
+	--accent: #ebe6fc;
+	--muted: #eeeef1;
+	--muted-fg: #666672;
+	--border: #e2e2e7;
+	--input: #d3d3db;
+	--destructive: #bb2341;
+}
+.dark {
+	color-scheme: dark;
+	--background: #101013;
+	--foreground: #f3f3f5;
+	--sidebar: #151519;
+	--card: #1a1a1f;
+	--primary: #b59aff;
+	--primary-fg: #211538;
+	--accent: #302643;
+	--muted: #28282f;
+	--muted-fg: #a4a4b0;
+	--border: #303037;
+	--input: #41414a;
+	--destructive: #fc838e;
+}
+@layer base {
+	* {
+		@apply border-border outline-ring/50;
+	}
+	body {
+		@apply bg-background text-foreground font-sans text-sm antialiased;
+	}
+	button:enabled,
+	select:enabled {
+		cursor: pointer;
+	}
+	option {
+		@apply bg-card text-foreground;
+	}
+	h1 {
+		@apply text-2xl sm:text-[28px] tracking-tight font-semibold;
+	}
+	h2 {
+		@apply text-base font-semibold tracking-tight;
+	}
+	label {
+		@apply text-sm font-medium;
+	}
+}
+@layer components {
+	.field {
+		@apply grid min-w-0 content-start gap-2;
+	}
+	.fields {
+		@apply grid grid-cols-1 gap-5 sm:grid-cols-2;
+	}
+	.hint {
+		@apply text-muted-foreground text-[13px] leading-5;
+	}
+	.section-title {
+		@apply flex items-center gap-2.5;
+	}
+	.section-title > svg {
+		@apply size-[18px] text-primary;
+	}
+
+	.page-heading {
+		@apply flex items-center justify-between gap-3 flex-wrap;
+	}
+	.danger {
+		@apply text-muted-foreground hover:text-destructive hover:bg-destructive/10;
+	}
+}
+[data-slot="native-select-wrapper"] {
+	width: 100%;
+}
+[data-slot="input"],
+[data-slot="native-select"][data-size="default"] {
+	height: 2.375rem;
+}
+[data-slot="table-head"] {
+	@apply bg-muted/40 text-muted-foreground text-xs font-medium;
+}
+[data-slot="table-cell"],
+[data-slot="table-head"] {
+	@apply px-4 py-3;
+}
+[data-slot="table-cell"]:first-child,
+[data-slot="table-head"]:first-child {
+	@apply pl-5;
+}
+[data-slot="table-cell"]:last-child,
+[data-slot="table-head"]:last-child {
+	@apply pr-5;
+}
+
+[data-slot="card"].panel {
+	@apply gap-5 p-5 sm:p-6 ring-border shadow-xs;
 }

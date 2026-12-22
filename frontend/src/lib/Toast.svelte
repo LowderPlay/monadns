@@ -1,20 +1,30 @@
 <script lang="ts">
-import { flip } from "svelte/animate";
-import { fade, fly } from "svelte/transition";
-import { toast } from "./toast_state.svelte";
+	import { fade } from "svelte/transition";
+	import CircleAlert from "@lucide/svelte/icons/circle-alert";
+	import CircleCheck from "@lucide/svelte/icons/circle-check";
+	import Info from "@lucide/svelte/icons/info";
+	import { toast } from "./toast_state.svelte";
+	const icons = { error: CircleAlert, success: CircleCheck, info: Info };
 </script>
 
-<div class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
-  {#each toast.toasts as t (t.id)}
-    <div
-      in:fly={{ x: 100, duration: 300 }}
-      out:fade={{ duration: 200 }}
-      class="pointer-events-auto px-6 py-3 border border-zinc-700 bg-zinc-900 text-sm font-bold min-w-[200px]
-             {t.type === 'success' ? 'border-l-4 border-l-green-500' : ''}
-             {t.type === 'error' ? 'border-l-4 border-l-red-500' : ''}
-             {t.type === 'info' ? 'border-l-4 border-l-blue-500' : ''}"
-    >
-      {t.message}
-    </div>
-  {/each}
+<div
+	aria-live="polite"
+	class="pointer-events-none fixed bottom-4 right-4 z-[100] grid gap-2 w-[min(24rem,calc(100%-2rem))]"
+>
+	{#each toast.toasts as t (t.id)}
+		{@const Icon = icons[t.type]}
+		<div
+			transition:fade={{ duration: 120 }}
+			class="bg-popover text-popover-foreground flex items-center gap-3 p-4 border rounded-xl shadow-lg break-words"
+		>
+			<Icon
+				class="size-4 shrink-0 {t.type === 'error'
+					? 'text-destructive'
+					: t.type === 'success'
+						? 'text-emerald-500'
+						: 'text-primary'}"
+			/>
+			<span class="min-w-0">{t.message}</span>
+		</div>
+	{/each}
 </div>

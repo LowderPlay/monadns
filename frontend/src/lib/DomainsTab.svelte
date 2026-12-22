@@ -1,37 +1,35 @@
 <script lang="ts">
-import { api, type DomainRule } from "./api";
-import RuleManager from "./RuleManager.svelte";
+	import { api, type DomainRule } from "./api";
+	import RuleManager from "./RuleManager.svelte";
+	import * as Table from "$lib/components/ui/table";
+	import { Switch } from "$lib/components/ui/switch";
 
-const initialNewEntity: DomainRule = {
-	domain: "",
-	include_subdomains: true,
-	interface: null,
-};
+	const initialNewEntity: DomainRule = {
+		domain: "",
+		include_subdomains: true,
+		interface: null,
+	};
 </script>
 
 <RuleManager
-  title="Domain rule"
-  addLabel="Add domain"
-  emptyMessage="No custom domain rules configured."
-  fetchData={api.domains.all}
-  addEntity={api.domains.save}
-  removeEntity={api.domains.remove}
-  {initialNewEntity}
-  idField="domain"
-  idLabel="Domain"
+	title="Domain rule"
+	addLabel="Add domain"
+	emptyMessage="No custom domain rules configured."
+	fetchData={api.domains.all}
+	addEntity={api.domains.save}
+	removeEntity={api.domains.remove}
+	{initialNewEntity}
+	idField="domain"
+	idLabel="Domain"
 >
-  {#snippet extraFields({ entity })}
-    <div class="flex items-center gap-2 h-10">
-      <input type="checkbox" id="sub_domain" bind:checked={entity.include_subdomains} class="w-4 h-4 border-zinc-700 bg-zinc-950 accent-white" />
-      <label for="sub_domain" class="text-sm text-zinc-400 font-bold">Subdomains?</label>
-    </div>
-  {/snippet}
-
-  {#snippet extraHeaders()}
-    <th class="p-2 text-zinc-400 font-bold uppercase text-xs tracking-wider text-center">Subdomains</th>
-  {/snippet}
-
-  {#snippet extraCells({ entity })}
-    <td class="p-2 text-center text-sm font-mono">{entity.include_subdomains ? 'YES' : 'NO'}</td>
-  {/snippet}
+	{#snippet extraFields({ entity })}
+		<div class="flex items-center justify-between">
+			<label for="subdomains">Include subdomains</label>
+			<Switch id="subdomains" bind:checked={entity.include_subdomains} />
+		</div>
+	{/snippet}
+	{#snippet extraHeaders()}<Table.Head>Subdomains</Table.Head>{/snippet}
+	{#snippet extraCells({ entity })}
+		<Table.Cell>{entity.include_subdomains ? "Yes" : "No"}</Table.Cell>
+	{/snippet}
 </RuleManager>

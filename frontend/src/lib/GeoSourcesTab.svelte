@@ -1,41 +1,39 @@
 <script lang="ts">
-import { api, type GeoSource } from "./api";
-import ListManager from "./ListManager.svelte";
+	import { api, type GeoSource } from "./api";
+	import ListManager from "./ListManager.svelte";
+	import * as Table from "$lib/components/ui/table";
+	import { NativeSelect } from "$lib/components/ui/native-select";
 
-const initialNewEntity: GeoSource = {
-	url: "",
-	type: "geosite",
-	update_interval_seconds: 86400,
-	last_updated: null,
-};
+	const initialNewEntity: GeoSource = {
+		url: "",
+		type: "geosite",
+		update_interval_seconds: 86400,
+		last_updated: null,
+	};
 </script>
 
 <ListManager
-  title="Geo source"
-  addLabel="Add source"
-  emptyMessage="No geo sources configured."
-  fetchData={api.geoSources.all}
-  addEntity={api.geoSources.save}
-  removeEntity={api.geoSources.remove}
-  syncEntity={api.geoSources.sync}
-  {initialNewEntity}
-  showInterface={false}
+	title="Geo source"
+	addLabel="Add source"
+	emptyMessage="No geo sources configured."
+	fetchData={api.geoSources.all}
+	addEntity={api.geoSources.save}
+	removeEntity={api.geoSources.remove}
+	syncEntity={api.geoSources.sync}
+	{initialNewEntity}
+	showInterface={false}
 >
-  {#snippet extraFields({ entity })}
-    <div class="flex flex-col gap-1">
-      <label for="source_type" class="text-sm text-zinc-400 font-bold">Type</label>
-      <select id="source_type" bind:value={entity.type} class="bg-zinc-950 border border-zinc-700 p-2 focus:outline-none focus:border-zinc-500">
-        <option value="geosite">GeoSite</option>
-        <option value="geoip">GeoIP</option>
-      </select>
-    </div>
-  {/snippet}
-
-  {#snippet extraHeaders()}
-    <th class="p-2 text-zinc-400 font-bold uppercase text-xs tracking-wider text-center">Type</th>
-  {/snippet}
-
-  {#snippet extraCells({ entity })}
-    <td class="p-2 text-center text-sm font-mono uppercase text-zinc-400">{entity.type}</td>
-  {/snippet}
+	{#snippet extraFields({ entity })}
+		<div class="field">
+			<label for="source-type">Type</label>
+			<NativeSelect id="source-type" bind:value={entity.type}>
+				<option value="geosite">GeoSite</option>
+				<option value="geoip">GeoIP</option>
+			</NativeSelect>
+		</div>
+	{/snippet}
+	{#snippet extraHeaders()}<Table.Head>Type</Table.Head>{/snippet}
+	{#snippet extraCells({ entity })}<Table.Cell>
+			{entity.type === "geoip" ? "GeoIP" : "GeoSite"}
+		</Table.Cell>{/snippet}
 </ListManager>

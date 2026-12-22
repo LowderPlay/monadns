@@ -1,95 +1,177 @@
 <script lang="ts">
-import Icon from "./assets/Icon.svelte";
-import { auth } from "./lib/auth_state.svelte";
-import ConfigTab from "./lib/ConfigTab.svelte";
-import DomainListsTab from "./lib/DomainListsTab.svelte";
-import DomainsTab from "./lib/DomainsTab.svelte";
-import GeoSourcesTab from "./lib/GeoSourcesTab.svelte";
-import IpListsTab from "./lib/IpListsTab.svelte";
-import IpRulesTab from "./lib/IpRulesTab.svelte";
-import LoginOverlay from "./lib/LoginOverlay.svelte";
-import Toast from "./lib/Toast.svelte";
+	import Settings2 from "@lucide/svelte/icons/settings-2";
+	import Globe from "@lucide/svelte/icons/globe";
+	import Network from "@lucide/svelte/icons/network";
+	import ListTree from "@lucide/svelte/icons/list-tree";
+	import ListFilter from "@lucide/svelte/icons/list-filter";
+	import Database from "@lucide/svelte/icons/database";
+	import PanelLeft from "@lucide/svelte/icons/panel-left";
+	import Sun from "@lucide/svelte/icons/sun";
+	import Moon from "@lucide/svelte/icons/moon";
+	import LogOut from "@lucide/svelte/icons/log-out";
+	import BookOpen from "@lucide/svelte/icons/book-open";
+	import ExternalLink from "@lucide/svelte/icons/external-link";
+	import ChevronRight from "@lucide/svelte/icons/chevron-right";
+	import Icon from "./assets/Icon.svelte";
+	import { auth } from "./lib/auth_state.svelte";
+	import ConfigTab from "./lib/ConfigTab.svelte";
+	import DomainListsTab from "./lib/DomainListsTab.svelte";
+	import DomainsTab from "./lib/DomainsTab.svelte";
+	import GeoSourcesTab from "./lib/GeoSourcesTab.svelte";
+	import IpListsTab from "./lib/IpListsTab.svelte";
+	import IpRulesTab from "./lib/IpRulesTab.svelte";
+	import LoginOverlay from "./lib/LoginOverlay.svelte";
+	import Toast from "./lib/Toast.svelte";
+	import { Button } from "$lib/components/ui/button";
+	import * as Dialog from "$lib/components/ui/dialog";
 
-type Tab =
-	| "config"
-	| "lists"
-	| "geo-sources"
-	| "domains"
-	| "ip-lists"
-	| "ip-rules";
-let activeTab = $state<Tab>("config");
+	const groups = [
+		{ name: "Resolver", links: [{ label: "Settings", icon: Settings2, page: ConfigTab }] },
+		{
+			name: "Routing rules",
+			links: [
+				{ label: "Domain rules", icon: Globe, page: DomainsTab },
+				{ label: "IP rules", icon: Network, page: IpRulesTab },
+			],
+		},
+		{
+			name: "Data sources",
+			links: [
+				{ label: "Domain lists", icon: ListTree, page: DomainListsTab },
+				{ label: "IP lists", icon: ListFilter, page: IpListsTab },
+				{ label: "Geo sources", icon: Database, page: GeoSourcesTab },
+			],
+		},
+	];
+	type Link = (typeof groups)[number]["links"][number];
+	let active = $state.raw<Link>(groups[0].links[0]);
+	let drawer = $state(false);
+	let collapsed = $state(false);
+	let dark = $state(localStorage.getItem("monadns-theme") !== "light");
+	let dirty = $state(false);
 
-const tabs: { id: Tab; label: string }[] = [
-	{ id: "config", label: "Settings" },
-	{ id: "geo-sources", label: "Geo Sources" },
-	{ id: "domains", label: "Domains" },
-	{ id: "ip-rules", label: "IPs" },
-	{ id: "lists", label: "Domain List Feeds" },
-	{ id: "ip-lists", label: "IP List Feeds" },
-];
+	$effect(() => {
+		document.documentElement.classList.toggle("dark", dark);
+		localStorage.setItem("monadns-theme", dark ? "dark" : "light");
+	});
+
+	function navigate(link: Link) {
+		if (link !== active && dirty && !confirm("Discard unsaved settings?")) return;
+		if (link !== active) dirty = false;
+		active = link;
+		drawer = false;
+		window.scrollTo(0, 0);
+	}
 </script>
 
-<div class="min-h-screen bg-[#0a0a0a] text-[#e5e5e5] flex flex-col items-center p-4 md:p-8">
-  <div class="w-full max-w-5xl">
-    <!-- Header -->
-    <header class="flex items-center justify-between mb-8">
-      <div class="flex items-center gap-4">
-        <Icon />
-        <h1 class="text-3xl font-black tracking-tighter">MonaDNS</h1>
-      </div>
-      {#if auth.key}
-        <button 
-          onclick={() => auth.logout()} 
-          class="text-xs font-bold uppercase tracking-widest text-zinc-500 hover:text-white transition-colors border border-zinc-800 px-4 py-2"
-        >
-          Logout
-        </button>
-      {/if}
-    </header>
+<svelte:head><title>{active.label} · MonaDNS</title></svelte:head>
+<svelte:window
+	onbeforeunload={(e) => {
+		if (dirty) e.preventDefault();
+	}}
+/>
 
-    <!-- Navigation -->
-    <nav class="flex border-b border-zinc-800 mb-8 overflow-x-auto">
-      {#each tabs as tab}
-        <button
-          onclick={() => activeTab = tab.id}
-          class="px-6 py-3 font-bold transition-colors relative whitespace-nowrap {activeTab === tab.id ? 'text-white' : 'text-zinc-500 hover:text-zinc-300'}"
-        >
-          {tab.label}
-          {#if activeTab === tab.id}
-            <div class="absolute bottom-0 left-0 right-0 h-1 bg-white"></div>
-          {/if}
-        </button>
-      {/each}
-    </nav>
+{#snippet navigation()}
+	<div class="flex h-full flex-col bg-sidebar">
+		<div class="flex items-center gap-2.5 h-16 px-5 border-b font-semibold tracking-tight text-xl">
+			<span class="bg-primary grid place-items-center size-8 rounded-[10px] text-primary-foreground">
+				<Icon />
+			</span>
+			MonaDNS
+		</div>
+		<nav aria-label="Main" class="space-y-7 p-3 pt-7 flex-1 overflow-y-auto">
+			{#each groups as group}
+				<div class="space-y-1">
+					<p class="text-xs font-medium px-3 text-muted-foreground mb-2">{group.name}</p>
+					{#each group.links as link}
+						<Button
+							variant="ghost"
+							aria-current={active === link ? "page" : undefined}
+							class="w-full justify-start gap-3 px-3 h-10 text-muted-foreground aria-[current=page]:bg-accent aria-[current=page]:text-primary"
+							onclick={() => navigate(link)}
+						>
+							<link.icon class="size-[17px]" />{link.label}
+						</Button>
+					{/each}
+				</div>
+			{/each}
+		</nav>
+		<div class="border-t p-3">
+			<Button
+				variant="ghost"
+				href="/swagger"
+				target="_blank"
+				rel="noreferrer"
+				class="w-full justify-start gap-3 text-muted-foreground h-10"
+			>
+				<BookOpen />API reference<ExternalLink class="ml-auto size-3.5" />
+			</Button>
+			<Button
+				variant="ghost"
+				href="https://github.com/LowderPlay/monadns"
+				target="_blank"
+				rel="noreferrer"
+				class="w-full justify-start gap-3 text-muted-foreground h-10"
+			>
+				<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+					<path
+						d="M12 .5a12 12 0 0 0-3.8 23.38c.6.1.82-.26.82-.58v-2.24c-3.34.73-4.04-1.42-4.04-1.42-.55-1.39-1.33-1.76-1.33-1.76-1.09-.75.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18a4.63 4.63 0 0 1 1.24 3.22c0 4.61-2.81 5.62-5.49 5.92.43.37.82 1.1.82 2.22v3.31c0 .32.22.69.83.58A12 12 0 0 0 12 .5Z"
+					/>
+				</svg>
+				GitHub<ExternalLink class="ml-auto size-3.5" />
+			</Button>
+		</div>
+	</div>
+{/snippet}
 
-    <!-- Content -->
-    <main class="bg-zinc-950 border border-zinc-900 p-6 md:p-8">
-      {#if activeTab === 'config'}
-        <ConfigTab />
-      {:else if activeTab === 'lists'}
-        <DomainListsTab />
-      {:else if activeTab === 'geo-sources'}
-        <GeoSourcesTab />
-      {:else if activeTab === 'domains'}
-        <DomainsTab />
-      {:else if activeTab === 'ip-lists'}
-        <IpListsTab />
-      {:else if activeTab === 'ip-rules'}
-        <IpRulesTab />
-      {/if}
-    </main>
-
-    <footer class="mt-12 pt-8 border-t border-zinc-900 text-center text-zinc-600 text-sm">
-      &copy; {new Date().getFullYear()} MonaDNS &bull; <a href="https://github.com/LowderPlay/monadns" class="underline">Github</a>
-    </footer>
-  </div>
-  <Toast />
-  <LoginOverlay />
+{#if !collapsed}
+	<aside class="hidden md:block fixed inset-y-0 w-56 lg:w-60 border-r">{@render navigation()}</aside>
+{/if}
+<Dialog.Root bind:open={drawer}>
+	<Dialog.Content class="left-0 top-0 h-dvh w-64 translate-x-0 translate-y-0 rounded-none p-0 block">
+		<Dialog.Title class="sr-only">Navigation</Dialog.Title><Dialog.Description class="sr-only">
+			Choose a MonaDNS page
+		</Dialog.Description>
+		{@render navigation()}
+	</Dialog.Content>
+</Dialog.Root>
+<div class={collapsed ? "" : "md:ml-56 lg:ml-60"}>
+	<header class="flex items-center h-16 gap-2 sm:gap-3 px-4 sm:px-7 border-b">
+		<Button
+			variant="ghost"
+			size="icon"
+			aria-label="Toggle navigation"
+			onclick={() => {
+				if (matchMedia("(min-width: 768px)").matches) collapsed = !collapsed;
+				else drawer = true;
+			}}
+		>
+			<PanelLeft />
+		</Button>
+		<span class="border-l pl-3 sm:pl-5 text-muted-foreground">MonaDNS</span><ChevronRight
+			class="size-3.5 text-muted-foreground"
+		/>
+		<span class="font-medium truncate">{active.label}</span>
+		<Button
+			variant="ghost"
+			size="icon"
+			class="ml-auto"
+			aria-label={dark ? "Use light theme" : "Use dark theme"}
+			onclick={() => (dark = !dark)}
+		>
+			{#if dark}<Sun />{:else}<Moon />{/if}
+		</Button>
+		{#if auth.key}<Button variant="outline" aria-label="Log out" onclick={() => auth.logout()}>
+				<LogOut /><span class="hidden sm:inline">Log out</span>
+			</Button>{/if}
+	</header>
+	<main class="mx-auto max-w-[1080px] px-4 sm:px-8 lg:px-12 py-8 lg:py-10">
+		{#if active.page === ConfigTab}
+			<ConfigTab bind:dirty />
+		{:else}
+			<active.page />
+		{/if}
+	</main>
 </div>
-
-<style>
-  :global(body) {
-    margin: 0;
-    padding: 0;
-  }
-</style>
+<LoginOverlay />
+<Toast />

@@ -1,4 +1,5 @@
 {
+	"compilerOptions": { "paths": { "$lib/*": ["./src/lib/*"] } },
 	"files": [],
 	"references": [
 		{ "path": "./tsconfig.app.json" },
