@@ -13,7 +13,7 @@ mod storage;
 use crate::app::App;
 use crate::config::Config;
 use env_logger::Env;
-use hickory_server::ServerFuture;
+use hickory_server::Server;
 use log::info;
 use std::sync::Arc;
 use std::time::Duration;
@@ -53,11 +53,16 @@ async fn main() -> anyhow::Result<()> {
     if let Some(zone) = probe_zone {
         handler.start_probe(zone);
     }
-    let mut server = ServerFuture::new(handler.clone());
+    let mut server = Server::new(handler.clone());
 
     server.register_socket(socket);
 
-    server.register_listener(tcp_listener, Duration::from_secs(10));
+    const TCP_RESPONSE_BUFFER_SIZE: usize = 32;
+    server.register_listener(
+        tcp_listener,
+        Duration::from_secs(10),
+        TCP_RESPONSE_BUFFER_SIZE,
+    );
 
     let api_app = api::create_router(app.clone());
 

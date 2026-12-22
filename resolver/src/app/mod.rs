@@ -114,7 +114,7 @@ impl App {
         let route_controller = NetworkManager::new(current_config.interfaces.clone());
         route_controller.init().await?;
 
-        let upstream = ResolverPool::new(&current_config);
+        let upstream = ResolverPool::new(&current_config)?;
 
         let route_controller_arc: Arc<dyn RouteController> = Arc::new(route_controller);
         let route = route_controller_arc.clone();
@@ -172,7 +172,7 @@ impl App {
             );
         }
         let route = state.route_controller.clone();
-        let upstream = ResolverPool::new(&new);
+        let upstream = ResolverPool::new(&new)?;
         route.update_interfaces(new.interfaces.clone()).await?;
         if let Err(e) = async {
             Self::sync_all(&new, &self.health_status, &self.repository, route.clone()).await?;

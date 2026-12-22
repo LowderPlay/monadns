@@ -1,5 +1,5 @@
 use futures::future::BoxFuture;
-use hickory_proto::runtime::{RuntimeProvider, TokioRuntimeProvider, iocompat::AsyncIoTokioAsStd};
+use hickory_net::runtime::{RuntimeProvider, TokioRuntimeProvider, iocompat::AsyncIoTokioAsStd};
 use socket2::SockRef;
 use std::{io, net::SocketAddr, time::Duration};
 use tokio::net::TcpSocket;

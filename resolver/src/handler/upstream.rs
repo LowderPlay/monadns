@@ -1,21 +1,22 @@
 use super::runtime::{Egress, RoutingRuntime};
 use super::*;
 use crate::config::{DnsRoutingMode, InterfaceConfig, UpstreamResolverConfig};
-use hickory_resolver::{Resolver, name_server::GenericConnector};
+use hickory_net::{DnsError, NetError};
+use hickory_resolver::Resolver;
 use std::collections::HashMap;
 
-type Upstream = Resolver<GenericConnector<RoutingRuntime>>;
+type Upstream = Resolver<RoutingRuntime>;
 
 pub(crate) struct ResolverPool {
     slots: HashMap<Option<u32>, ResolverSlot>,
 }
 
 impl ResolverPool {
-    pub(crate) fn new(config: &Config) -> Self {
+    pub(crate) fn new(config: &Config) -> anyhow::Result<Self> {
         let settings = Arc::new(config.upstream_resolver.clone());
         let mut slots = HashMap::new();
         if config.dns_routing_mode == DnsRoutingMode::System {
-            slots.insert(None, ResolverSlot::new(settings, None));
+            slots.insert(None, ResolverSlot::new(settings, None)?);
         } else {
             for iface in &config.interfaces {
                 let route = Egress {
@@ -24,11 +25,11 @@ impl ResolverPool {
                 };
                 slots.insert(
                     Some(iface.fwmark),
-                    ResolverSlot::new(settings.clone(), Some(route)),
+                    ResolverSlot::new(settings.clone(), Some(route))?,
                 );
             }
         }
-        Self { slots }
+        Ok(Self { slots })
     }
 
     pub(super) async fn lookup(
@@ -54,23 +55,26 @@ struct ResolverSlot {
 }
 
 impl ResolverSlot {
-    fn new(settings: Arc<UpstreamResolverConfig>, route: Option<Egress>) -> Self {
-        let resolver = ArcSwap::from_pointee(Self::build(&settings, route.clone()));
-        Self {
+    fn new(settings: Arc<UpstreamResolverConfig>, route: Option<Egress>) -> anyhow::Result<Self> {
+        let resolver = ArcSwap::from_pointee(Self::build(&settings, route.clone())?);
+        Ok(Self {
             settings,
             route,
             resolver,
             recovery: Mutex::default(),
-        }
+        })
     }
 
-    fn build(settings: &UpstreamResolverConfig, egress: Option<Egress>) -> Upstream {
+    fn build(
+        settings: &UpstreamResolverConfig,
+        egress: Option<Egress>,
+    ) -> Result<Upstream, NetError> {
         let (config, options) = settings.to_resolver_parts();
         let runtime = RoutingRuntime {
             egress,
             ..Default::default()
         };
-        Resolver::builder_with_config(config, GenericConnector::new(runtime))
+        Resolver::builder_with_config(config, runtime)
             .with_options(options)
             .build()
     }
@@ -96,7 +100,7 @@ impl ResolverSlot {
             match result {
                 Ok(Ok(lookup)) => return Ok(UpstreamResult::Records(lookup)),
                 Ok(Err(e)) => {
-                    if let ProtoErrorKind::NoRecordsFound(no) = e.kind() {
+                    if let NetError::Dns(DnsError::NoRecordsFound(no)) = &e {
                         let soa = no
                             .soa
                             .iter()
@@ -118,7 +122,7 @@ impl ResolverSlot {
                     if Arc::ptr_eq(&upstream, &self.resolver.load_full())
                         && last.is_none_or(|t| t.elapsed() >= Duration::from_secs(3))
                     {
-                        let replacement = Self::build(&self.settings, self.route.clone());
+                        let replacement = Self::build(&self.settings, self.route.clone())?;
                         self.resolver
                             .compare_and_swap(&upstream, Arc::new(replacement));
                         *last = Some(Instant::now());

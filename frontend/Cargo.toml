@@ -4,4 +4,4 @@ version.workspace = true
 edition = "2024"
 
 [dependencies]
-rust-embed = "8.0"
+rust-embed = "8.14.0"

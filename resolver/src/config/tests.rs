@@ -122,3 +122,52 @@ fn rejects_broken_routing_and_resolver_settings() {
         assert!(config.validate().is_err(), "{config:?}");
     }
 }
+
+#[test]
+fn custom_nameservers_keep_transport_settings() {
+    use hickory_resolver::config::ProtocolConfig;
+
+    let upstream = UpstreamResolverConfig::Custom {
+        nameservers: vec![
+            CustomNameserverConfig {
+                addr: "192.0.2.1:5355".into(),
+                protocol: ResolverProtocol::Plain,
+                tls_dns_name: None,
+            },
+            CustomNameserverConfig {
+                addr: "2001:db8::1".into(),
+                protocol: ResolverProtocol::Tls,
+                tls_dns_name: Some("dot.example.org".into()),
+            },
+            CustomNameserverConfig {
+                addr: "192.0.2.2".into(),
+                protocol: ResolverProtocol::Https,
+                tls_dns_name: Some("doh.example.org".into()),
+            },
+        ],
+    };
+    let (config, _) = upstream.to_resolver_parts();
+    let servers = config.name_servers();
+    assert!(
+        servers
+            .iter()
+            .all(|server| !server.trust_negative_responses)
+    );
+    let plain = &servers[0].connections;
+    assert_eq!(plain.len(), 2);
+    assert!(plain.iter().all(|connection| connection.port == 5355));
+    assert!(matches!(plain[0].protocol, ProtocolConfig::Udp));
+    assert!(matches!(plain[1].protocol, ProtocolConfig::Tcp));
+
+    let tls = &servers[1].connections[0];
+    assert_eq!(tls.port, 853);
+    assert!(
+        matches!(&tls.protocol, ProtocolConfig::Tls { server_name } if server_name.as_ref() == "dot.example.org")
+    );
+    let https = &servers[2].connections[0];
+    assert_eq!(https.port, 443);
+    assert!(
+        matches!(&https.protocol, ProtocolConfig::Https { server_name, path }
+        if server_name.as_ref() == "doh.example.org" && path.as_ref() == "/dns-query")
+    );
+}

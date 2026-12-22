@@ -131,7 +131,14 @@ impl App {
                         // Interface-bound resolvers already have independent caches and sockets.
                         && config.dns_routing_mode == crate::config::DnsRoutingMode::System
                     {
-                        state.upstream.store(Arc::new(ResolverPool::new(&config)));
+                        let pool = match ResolverPool::new(&config) {
+                            Ok(pool) => pool,
+                            Err(e) => {
+                                error!("Failed to rebuild DNS resolver, retrying: {e}");
+                                continue;
+                            }
+                        };
+                        state.upstream.store(Arc::new(pool));
                         metrics::counter!("dns_resolver_resets").increment(1);
                     }
                     last = Some(desired);

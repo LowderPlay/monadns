@@ -283,6 +283,8 @@ The Dockerfile uses a multi-stage build to compile both the Svelte frontend and 
 
 ## Development
 
+Use Rust 1.94 or newer for SQLx 0.9. The Docker build uses Rust 1.100. For the frontend, use Node.js 22.12 or newer in the 22.x series and pnpm 11.5.2 to match CI.
+
 ### Frontend
 
 ```bash

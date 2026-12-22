@@ -1,4 +1,5 @@
 use super::*;
+use sqlx::AssertSqlSafe;
 
 impl SqliteRepository {
     pub async fn revision(&self) -> anyhow::Result<i64> {
@@ -37,9 +38,9 @@ impl SqliteRepository {
             ("list_domains", "list_domain_count"),
             ("list_ips", "list_subnet_count"),
         ] {
-            let counts: Vec<(i64, i64)> = sqlx::query_as(&format!(
+            let counts: Vec<(i64, i64)> = sqlx::query_as(AssertSqlSafe(format!(
                 "SELECT list_id,count(*) FROM {table} GROUP BY list_id"
-            ))
+            )))
             .fetch_all(&self.pool)
             .await?;
             for (id, count) in counts {

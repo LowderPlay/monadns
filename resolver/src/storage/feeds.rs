@@ -1,4 +1,5 @@
 use super::*;
+use sqlx::AssertSqlSafe;
 
 impl SqliteRepository {
     pub(crate) async fn sync_lists<T: SyncableList>(&self) -> anyhow::Result<()> {
@@ -38,17 +39,17 @@ impl SqliteRepository {
             } else {
                 ("geoip_data", "category", "geoip://")
             };
-            let exists: bool = sqlx::query_scalar(&format!(
+            let exists: bool = sqlx::query_scalar(AssertSqlSafe(format!(
                 "SELECT EXISTS(SELECT 1 FROM {entries} WHERE {column}=? COLLATE NOCASE)"
-            ))
+            )))
             .bind(url.trim_start_matches(prefix))
             .fetch_one(&self.pool)
             .await?;
             anyhow::ensure!(exists, "Unknown geo category");
-            sqlx::query(&format!(
+            sqlx::query(AssertSqlSafe(format!(
                 "UPDATE {} SET last_updated=? WHERE id=? AND url=?",
                 T::table_name()
-            ))
+            )))
             .bind(Utc::now())
             .bind(list_id)
             .bind(url)
@@ -76,17 +77,19 @@ impl SqliteRepository {
         anyhow::ensure!(!lines.is_empty(), "No valid entries");
 
         let mut tx = self.pool.begin().await?;
-        let active: Option<(String,)> =
-            sqlx::query_as(&format!("SELECT url FROM {} WHERE id=?", T::table_name()))
-                .bind(list_id)
-                .fetch_optional(&mut *tx)
-                .await?;
+        let active: Option<(String,)> = sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT url FROM {} WHERE id=?",
+            T::table_name()
+        )))
+        .bind(list_id)
+        .fetch_optional(&mut *tx)
+        .await?;
         anyhow::ensure!(
             active.as_ref().is_some_and(|(current,)| current == url),
             "Source changed during sync"
         );
         let delete_query = format!("DELETE FROM {} WHERE list_id = ?", T::entries_table_name());
-        sqlx::query(&delete_query)
+        sqlx::query(AssertSqlSafe(delete_query))
             .bind(list_id)
             .execute(&mut *tx)
             .await?;
@@ -106,10 +109,10 @@ impl SqliteRepository {
             count += chunk.len();
         }
 
-        sqlx::query(&format!(
+        sqlx::query(AssertSqlSafe(format!(
             "UPDATE {} SET last_updated=? WHERE id=?",
             T::table_name()
-        ))
+        )))
         .bind(Utc::now())
         .bind(list_id)
         .execute(&mut *tx)

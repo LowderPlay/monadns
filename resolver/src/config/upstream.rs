@@ -41,13 +41,13 @@ impl UpstreamResolverConfig {
     pub fn to_resolver_parts(&self) -> (ResolverConfig, ResolverOpts) {
         match self {
             UpstreamResolverConfig::Quad9Https => {
-                (ResolverConfig::quad9_https(), ResolverOpts::default())
+                (ResolverConfig::https(&QUAD9), ResolverOpts::default())
             }
             UpstreamResolverConfig::CloudflareHttps => {
-                (ResolverConfig::cloudflare_https(), ResolverOpts::default())
+                (ResolverConfig::https(&CLOUDFLARE), ResolverOpts::default())
             }
             UpstreamResolverConfig::GoogleHttps => {
-                (ResolverConfig::google_https(), ResolverOpts::default())
+                (ResolverConfig::https(&GOOGLE), ResolverOpts::default())
             }
             UpstreamResolverConfig::Custom { nameservers } => {
                 let mut config = ResolverConfig::from_parts(None, vec![], vec![]);
@@ -66,36 +66,18 @@ impl UpstreamResolverConfig {
                         continue;
                     };
 
-                    let server = NameServerConfig {
-                        socket_addr,
-                        protocol: match ns.protocol {
-                            ResolverProtocol::Plain => ProtocolConfig::Udp,
-                            ResolverProtocol::Tls => ProtocolConfig::Tls {
-                                server_name: ns
-                                    .tls_dns_name
-                                    .clone()
-                                    .unwrap_or_else(|| "".to_string())
-                                    .into(),
-                            },
-                            ResolverProtocol::Https => ProtocolConfig::Https {
-                                server_name: ns
-                                    .tls_dns_name
-                                    .clone()
-                                    .unwrap_or_else(|| "".to_string())
-                                    .into(),
-                                path: Arc::from(DEFAULT_DNS_QUERY_PATH),
-                            },
-                        },
-                        trust_negative_responses: false,
-                        bind_addr: None,
+                    let ip = socket_addr.ip();
+                    let tls_name = || ns.tls_dns_name.as_deref().unwrap_or_default().into();
+                    let mut server = match ns.protocol {
+                        ResolverProtocol::Plain => NameServerConfig::udp_and_tcp(ip),
+                        ResolverProtocol::Tls => NameServerConfig::tls(ip, tls_name()),
+                        ResolverProtocol::Https => NameServerConfig::https(ip, tls_name(), None),
                     };
-                    config.add_name_server(server.clone());
-                    if ns.protocol == ResolverProtocol::Plain {
-                        config.add_name_server(NameServerConfig {
-                            protocol: ProtocolConfig::Tcp,
-                            ..server
-                        });
+                    server.trust_negative_responses = false;
+                    for connection in &mut server.connections {
+                        connection.port = socket_addr.port();
                     }
+                    config.add_name_server(server);
                 }
                 (config, ResolverOpts::default())
             }

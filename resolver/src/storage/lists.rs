@@ -1,4 +1,5 @@
 use super::*;
+use sqlx::AssertSqlSafe;
 
 impl SqliteRepository {
     pub(super) async fn save_list<T: SyncableList>(
@@ -16,16 +17,16 @@ impl SqliteRepository {
         let include = list.include_subdomains();
         if let Some(id) = list.id() {
             let previous: String =
-                sqlx::query_scalar(&format!("SELECT url FROM {table} WHERE id=?"))
+                sqlx::query_scalar(AssertSqlSafe(format!("SELECT url FROM {table} WHERE id=?")))
                     .bind(id)
                     .fetch_one(&mut *tx)
                     .await?;
             let changed = previous != list.url();
             if changed {
-                sqlx::query(&format!(
+                sqlx::query(AssertSqlSafe(format!(
                     "DELETE FROM {} WHERE list_id=?",
                     T::entries_table_name()
-                ))
+                )))
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
@@ -39,7 +40,7 @@ impl SqliteRepository {
                 "UPDATE {table} SET url=?, update_interval_seconds=?, interface=?,
                 last_updated=CASE WHEN ? THEN NULL ELSE last_updated END {extra} WHERE id=?"
             );
-            let mut query = sqlx::query(&sql)
+            let mut query = sqlx::query(AssertSqlSafe(sql))
                 .bind(list.url())
                 .bind(list.update_interval_seconds())
                 .bind(list.interface())
@@ -59,7 +60,7 @@ impl SqliteRepository {
             "INSERT INTO {table} (url, update_interval_seconds, interface, priority{column})
             VALUES (?, ?, ?, (SELECT coalesce(min(priority),1)-1 FROM {table}){param})"
         );
-        let mut query = sqlx::query(&sql)
+        let mut query = sqlx::query(AssertSqlSafe(sql))
             .bind(list.url())
             .bind(list.update_interval_seconds())
             .bind(list.interface());
@@ -70,10 +71,13 @@ impl SqliteRepository {
     }
 
     pub async fn remove_list<T: SyncableList>(&self, id: i64) -> anyhow::Result<()> {
-        let result = sqlx::query(&format!("DELETE FROM {} WHERE id = ?", T::table_name()))
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
+        let result = sqlx::query(AssertSqlSafe(format!(
+            "DELETE FROM {} WHERE id = ?",
+            T::table_name()
+        )))
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
         anyhow::ensure!(result.rows_affected() == 1, crate::error::RecordNotFound);
         Ok(())
     }
@@ -83,13 +87,15 @@ impl SqliteRepository {
             "SELECT * FROM {} ORDER BY priority DESC, id ASC",
             T::table_name()
         );
-        Ok(sqlx::query_as(&sql).fetch_all(&self.pool).await?)
+        Ok(sqlx::query_as(AssertSqlSafe(sql))
+            .fetch_all(&self.pool)
+            .await?)
     }
 
     pub async fn reorder_lists<T: SyncableList>(&self, ids: Vec<i64>) -> anyhow::Result<()> {
         let mut tx = self.pool.begin().await?;
         let mut existing: Vec<i64> =
-            sqlx::query_scalar(&format!("SELECT id FROM {}", T::table_name()))
+            sqlx::query_scalar(AssertSqlSafe(format!("SELECT id FROM {}", T::table_name())))
                 .fetch_all(&mut *tx)
                 .await?;
         let mut supplied = ids.clone();
@@ -97,10 +103,10 @@ impl SqliteRepository {
         supplied.sort_unstable();
         anyhow::ensure!(existing == supplied, "Reload before reordering lists");
         for (i, id) in ids.into_iter().enumerate() {
-            sqlx::query(&format!(
+            sqlx::query(AssertSqlSafe(format!(
                 "UPDATE {} SET priority = ? WHERE id = ?",
                 T::table_name()
-            ))
+            )))
             .bind(-(i as i64)) // Earlier entries have higher priority.
             .bind(id)
             .execute(&mut *tx)
@@ -112,7 +118,7 @@ impl SqliteRepository {
 
     pub async fn sync_list<T: SyncableList>(&self, id: i64) -> anyhow::Result<()> {
         let query = format!("SELECT * FROM {} WHERE id = ?", T::table_name());
-        let list = sqlx::query_as(&query)
+        let list = sqlx::query_as(AssertSqlSafe(query))
             .bind(id)
             .fetch_optional(&self.pool)
             .await?

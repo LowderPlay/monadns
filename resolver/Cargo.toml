@@ -4,38 +4,39 @@ version.workspace = true
 edition = "2024"
 
 [dependencies]
-socket2 = { version = "0.6", features = ["all"] }
-hickory-server = "0.26.0-alpha.1"
-hickory-resolver = { version = "0.26.0-alpha.1", features = ["tokio", "webpki-roots", "https-ring", "serde"] }
-hickory-proto = "0.26.0-alpha.1"
-arc-swap = "1.9.0"
-async-trait = "0.1.89"
+socket2 = { version = "0.6.7", features = ["all"] }
+hickory-server = "0.26.4"
+hickory-resolver = { version = "0.26.4", features = ["tokio", "webpki-roots", "https-ring", "serde"] }
+hickory-net = "0.26.4"
+hickory-proto = "0.26.4"
+arc-swap = "1.9.5"
+async-trait = "0.1.92"
 tokio = { workspace = true }
 dashmap = "7.0.0-rc2"
 
-ipnet = "2.12.0"
-log = "0.4.29"
-env_logger = "0.11.10"
-thiserror = "2.0.18"
+ipnet = "2.12.3"
+log = "0.4.35"
+env_logger = "0.11.13"
+thiserror = "2.0.21"
 toml = "1"
-sqlx = { version = "0.8", features = ["sqlite", "runtime-tokio", "macros", "chrono"] }
-chrono = { version = "0.4.39", features = ["serde"] }
-reqwest = { version = "0.13.2" }
+sqlx = { version = "0.9.1", features = ["sqlite", "runtime-tokio", "macros", "chrono"] }
+chrono = { version = "0.4.46", features = ["serde"] }
+reqwest = { version = "0.13.5" }
 nftables = { version = "0.6.3", features = ["tokio"] }
-rtnetlink = "0.21.0"
-futures = "0.3.32"
-serde = { version = "1.0.219", features = ["derive"] }
-serde_json = "1.0.149"
-axum = "0.8.1"
-utoipa-axum = "0.2"
-utoipa = { version = "5.4.0", features = ["chrono"] }
-utoipa-swagger-ui = { version = "9", features = ["axum"] }
+rtnetlink = "0.24"
+futures = "0.3.34"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+axum = "0.8.9"
+utoipa-axum = "0.3"
+utoipa = { version = "6", features = ["chrono"] }
+utoipa-swagger-ui = { version = "10", features = ["axum"] }
 axum-embed = "0.1.0"
 frontend = { path = "../frontend" }
-anyhow = "1.0.102"
-metrics = "0.24"
-metrics-exporter-prometheus = "0.18"
+anyhow = "1.0.105"
+metrics = "0.25"
+metrics-exporter-prometheus = "0.19"
 geosite-rs = "0.1.6"
 
 tempfile = "3"
-metrics-util = { version = "0.20", default-features = false }
+metrics-util = { version = "0.21", default-features = false }

@@ -8,13 +8,13 @@ use crate::fake_ip::IpManager;
 use crate::health_check::InterfaceHealthRegistry;
 use crate::route_controller::RouteController;
 use arc_swap::ArcSwap;
-use hickory_proto::ProtoErrorKind;
-use hickory_proto::op::{Header, ResponseCode};
+use hickory_net::runtime::Time;
+use hickory_proto::op::{Header, Metadata, ResponseCode};
 use hickory_proto::rr::rdata::svcb::{IpHint, SvcParamValue};
 use hickory_proto::rr::rdata::{A, AAAA, HTTPS, SVCB, TXT};
 use hickory_proto::rr::{Name, RData, Record};
-use hickory_server::authority::MessageResponseBuilder;
 use hickory_server::server::{Request, RequestHandler, ResponseHandler, ResponseInfo};
+use hickory_server::zone_handler::MessageResponseBuilder;
 use log::{debug, error};
 use std::net::IpAddr;
 use std::str::FromStr;
@@ -90,7 +90,7 @@ impl FakeIpHandler {
     ) -> anyhow::Result<SVCB> {
         let state = self.state.load();
         let mut params = vec![];
-        for (k, v) in svcb.svc_params() {
+        for (k, v) in &svcb.svc_params {
             params.push((
                 *k,
                 match v {
@@ -128,8 +128,8 @@ impl FakeIpHandler {
         }
 
         Ok(SVCB::new(
-            svcb.svc_priority(),
-            svcb.target_name().clone(),
+            svcb.svc_priority,
+            svcb.target_name.clone(),
             params,
         ))
     }
@@ -156,7 +156,7 @@ impl Answer {
 impl FakeIpHandler {
     async fn answer(&self, request: &Request) -> anyhow::Result<Answer> {
         let state = self.state.load();
-        let [query] = request.queries() else {
+        let [query] = request.queries.queries() else {
             return Ok(Answer::empty(ResponseCode::FormErr));
         };
         let name = query.name().to_string();
@@ -189,63 +189,45 @@ impl FakeIpHandler {
             let fwmark = iface_config.fwmark;
             let actual_interface_name = &iface_config.name;
 
-            let mut records = lookup.records().to_vec();
+            let mut records = lookup.answers().to_vec();
             for r in &mut records {
-                let ttl = r.ttl().min(60);
-                let real_ip = match r.data() {
+                let real_ip = match &mut r.data {
                     RData::A(a) => {
                         state
                             .v4
                             .get_or_assign_ip(&IpAddr::V4(a.0), policy_id, fwmark)
-                            .await
+                            .await?
                     }
                     RData::AAAA(aaaa) => {
                         state
                             .v6
                             .get_or_assign_ip(&IpAddr::V6(aaaa.0), policy_id, fwmark)
-                            .await
+                            .await?
                     }
-                    RData::HTTPS(HTTPS(svcb)) => {
-                        let svcb = self.handle_svcb(svcb, policy_id, fwmark).await;
-                        match svcb {
-                            Ok(svcb) => {
-                                r.set_data(RData::HTTPS(HTTPS(svcb))).set_ttl(ttl);
-                                continue;
-                            }
-                            Err(e) => Err(e),
-                        }
-                    }
-                    RData::SVCB(svcb) => {
-                        let svcb = self.handle_svcb(svcb, policy_id, fwmark).await;
-                        match svcb {
-                            Ok(svcb) => {
-                                r.set_data(RData::SVCB(svcb)).set_ttl(ttl);
-                                continue;
-                            }
-                            Err(e) => Err(e),
-                        }
+                    RData::HTTPS(HTTPS(svcb)) | RData::SVCB(svcb) => {
+                        *svcb = self.handle_svcb(svcb, policy_id, fwmark).await?;
+                        r.ttl = r.ttl.min(60);
+                        continue;
                     }
                     _ => continue,
                 };
-
-                match real_ip {
-                    Ok(IpAddr::V4(v4)) => r.set_data(RData::A(A(v4))),
-                    Ok(IpAddr::V6(v6)) => r.set_data(RData::AAAA(AAAA(v6))),
-                    Err(e) => return Err(e),
-                }
-                .set_ttl(ttl);
+                r.data = match real_ip {
+                    IpAddr::V4(v4) => RData::A(A(v4)),
+                    IpAddr::V6(v6) => RData::AAAA(AAAA(v6)),
+                };
+                r.ttl = r.ttl.min(60);
             }
 
             let additional = vec![
                 Record::from_rdata(
                     Name::from_str("reason.monadns.").unwrap(),
                     60,
-                    RData::TXT(TXT::new(vec![policy_id.to_string()])),
+                    RData::TXT(TXT::try_from(policy_id.to_string())?),
                 ),
                 Record::from_rdata(
                     Name::from_str("interface.monadns.").unwrap(),
                     60,
-                    RData::TXT(TXT::new(vec![actual_interface_name.to_string()])),
+                    RData::TXT(TXT::try_from(actual_interface_name.to_string())?),
                 ),
             ];
 
@@ -256,21 +238,21 @@ impl FakeIpHandler {
             });
         }
         Ok(Answer {
-            answers: lookup.records().to_vec(),
+            answers: lookup.answers().to_vec(),
             ..Answer::empty(ResponseCode::NoError)
         })
     }
 }
 #[async_trait::async_trait]
 impl RequestHandler for FakeIpHandler {
-    async fn handle_request<R: ResponseHandler>(
+    async fn handle_request<R: ResponseHandler, T: Time>(
         &self,
         request: &Request,
         mut response_handle: R,
     ) -> ResponseInfo {
         let start = Instant::now();
-        let mut header = Header::response_from_request(request.header());
-        header.set_recursion_available(true);
+        let mut header = Metadata::response_from_request(&request.metadata);
+        header.recursion_available = true;
         let result = timeout(Duration::from_secs(8), self.answer(request))
             .await
             .map_err(anyhow::Error::from)
@@ -289,8 +271,9 @@ impl RequestHandler for FakeIpHandler {
             !additional.is_empty(),
             code == ResponseCode::ServFail,
         );
-        header.set_response_code(code);
+        header.response_code = code;
         let kind = request
+            .queries
             .queries()
             .first()
             .map(|q| q.query_type().to_string())
@@ -308,8 +291,12 @@ impl RequestHandler for FakeIpHandler {
             .await
             .unwrap_or_else(|e| {
                 error!("DNS response failed: {e}");
-                header.set_response_code(ResponseCode::ServFail);
-                header.into()
+                header.response_code = ResponseCode::ServFail;
+                Header {
+                    metadata: header,
+                    counts: Default::default(),
+                }
+                .into()
             })
     }
 }

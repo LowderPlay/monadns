@@ -14,7 +14,7 @@ COPY frontend/ ./
 RUN pnpm build
 
 # Stage 2: Build the Rust resolver
-FROM rust:1.93-slim-trixie AS resolver-builder
+FROM rust:1.100-slim-trixie AS resolver-builder
 WORKDIR /app
 
 # Install build dependencies

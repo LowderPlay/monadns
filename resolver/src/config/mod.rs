@@ -3,15 +3,15 @@ mod upstream;
 pub use upstream::*;
 #[cfg(test)]
 mod tests;
-use hickory_proto::http::DEFAULT_DNS_QUERY_PATH;
-use hickory_resolver::config::{NameServerConfig, ProtocolConfig, ResolverConfig, ResolverOpts};
+use hickory_resolver::config::{
+    CLOUDFLARE, GOOGLE, NameServerConfig, QUAD9, ResolverConfig, ResolverOpts,
+};
 use ipnet::{Ipv4Net, Ipv6Net};
 use log::{info, warn};
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::str::FromStr;
-use std::sync::Arc;
 
 fn deserialize_health_check_hosts<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where

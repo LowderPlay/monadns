@@ -6,4 +6,4 @@ members = ["frontend", "resolver"]
 version = "1.0.0"
 
 [workspace.dependencies]
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1.55", features = ["full"] }
